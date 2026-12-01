@@ -20,6 +20,7 @@ import { FiEye, FiFolder } from "react-icons/fi";
 type Project = {
   _id: string;
   name: string;
+  type?: "image" | "video" | "music" | "text-to-audio" | "detect-error";
   visibility: "public" | "private";
   liveBranch?: string;
   updatedAt: string;
@@ -53,7 +54,7 @@ function ViewProjectButton({ project }: { project: Project }) {
       onClick={handleView}
       disabled={loading}
     >
-      {loading ? <Spinner size="sm" /> : <FiEye size={14} />}
+      {loading ? <Spinner className="size-3" /> : <FiEye size={14} />}
       View
     </Button>
   );
@@ -85,6 +86,25 @@ export const columns: ColumnDef<Project>[] = [
             </span>
           </div>
         </div>
+      );
+    },
+  },
+
+  {
+    accessorKey: "type",
+    header: "Type",
+    cell: ({ row }) => {
+      const labels: Record<string, string> = {
+        image: "Image",
+        video: "Video",
+        music: "Audio",
+        "text-to-audio": "Speech",
+        "detect-error": "Inspection",
+      };
+      return (
+        <span className="text-xs sm:text-sm text-gray-300">
+          {labels[row.original.type || "image"] || "Image"}
+        </span>
       );
     },
   },
@@ -144,7 +164,7 @@ function RouteComponent() {
     return (
       <DefaultLayout>
         <div className="flex items-center justify-center h-full text-gray-400">
-          <Spinner size="md" />
+          <Spinner className="size-5" />
           <span className="ml-2 text-sm">Loading projects…</span>
         </div>
       </DefaultLayout>

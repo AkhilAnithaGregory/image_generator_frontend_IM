@@ -10,11 +10,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { useProjectStore } from "@/lib/store/useProjectStore";
 import { useImageStore } from "@/lib/store/useImageStore";
-import { Separator } from "@/components/ui/separator";
 import { getBranches, pullLatest } from "@/lib/api";
 import { useAuthStore } from "@/lib/store/authStore";
-import { LuPencil } from "react-icons/lu";
+import { LuPencil, LuChevronDown, LuChevronRight } from "react-icons/lu";
 import { FiClock } from "react-icons/fi";
+import { LuScanLine } from "react-icons/lu";
+import { SegmentEditorPanel } from "./SegmentEditorPanel";
+import { DoubleQualityPanel } from "./DoubleQualityPanel";
 
 export const HistorySideBar = () => {
   const {
@@ -26,6 +28,7 @@ export const HistorySideBar = () => {
     setLastKnownVersion,
     hasUnsavedChanges,
     setHasUnsavedChanges,
+    addImageToProject,
   } = useProjectStore();
 
   const {
@@ -42,7 +45,11 @@ export const HistorySideBar = () => {
 
   const currentProject = projects.find((p) => p.id === currentProjectId);
   const images = currentProject?.images || [];
-  const isLiveProject = !!backendProjectId && !!currentBranchId;
+  const selectedImage = images.find((i) => i.id === selectedNodeId);
+  const activeImageSrc =
+    useImageStore.getState().lastGeneratedImage ||
+    selectedImage?.src ||
+    images[images.length - 1]?.src;
 
   const { data: branches = [] } = useQuery({
     queryKey: ["branches", backendProjectId],
@@ -52,6 +59,10 @@ export const HistorySideBar = () => {
 
   const [pendingBranchId, setPendingBranchId] = useState<string | null>(null);
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
+
+  // Foldable panel state
+  const [isHistoryFolded, setIsHistoryFolded] = useState(false);
+  const [isSegmentFolded, setIsSegmentFolded] = useState(false);
 
   const handleBranchChange = (nextBranchId: string) => {
     if (nextBranchId === currentBranchId) return;
@@ -98,139 +109,232 @@ export const HistorySideBar = () => {
     setEditingImageId(imageId);
     setSelectedNodeId(imageId);
     const img = images.find((i) => i.id === imageId);
-    if (img) {
+    if (img?.src) {
       setLastGeneratedImage(img.src);
+    }
+    setIsSegmentFolded(false);
+  };
+
+  const formatTime = (dateStr?: string) => {
+    if (!dateStr) return "";
+    try {
+      return new Date(dateStr).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return "";
     }
   };
 
-  const formatTime = (timestamp?: number) => {
-    if (!timestamp) return "";
-    const date = new Date(timestamp);
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const handleSegmentEditResult = (data: unknown) => {
+    const imageUrl =
+      typeof data === "string"
+        ? data
+        : (data as { imageUrl?: string })?.imageUrl;
+
+    if (!imageUrl) return;
+
+    const parentId = selectedNodeId || images[images.length - 1]?.id || null;
+    addImageToProject({
+      id: `edit-${Date.now()}`,
+      src: imageUrl,
+      prompt: "Segment localized edit",
+      subType: "segment-edit",
+      parentId,
+    });
+    setLastGeneratedImage(imageUrl);
+    setHasUnsavedChanges(true);
   };
 
   return (
-    <div
-      className="h-full w-full lg:w-[320px] shrink-0 flex flex-col min-h-0 border-l border-white/[0.06] p-0 overflow-hidden"
-      style={{ background: "linear-gradient(180deg, #0c0f17 0%, #0a0d14 100%)" }}
-    >
-      {/* Header */}
-      <div className="px-5 pt-5 pb-3 shrink-0">
-        {isLiveProject && (
-          <>
-            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500 mb-2 block">
-              Branch
+    <div className="w-full lg:w-80 h-full border-l border-white/[0.08] bg-[#0c0f18]/90 backdrop-blur-xl flex flex-col shrink-0">
+      {/* ============ TOP PANEL: HISTORY ============ */}
+      <div
+        className="flex flex-col shrink-0 transition-all duration-300"
+        style={{
+          flex: isHistoryFolded ? "0 0 auto" : isSegmentFolded ? "1 1 0%" : "1 1 50%",
+          minHeight: isHistoryFolded ? 0 : 120,
+          overflow: "hidden",
+        }}
+      >
+        {/* History Header */}
+        <div className="px-5 py-3 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsHistoryFolded((v) => !v)}
+            className="flex items-center gap-2 cursor-pointer group"
+          >
+            {isHistoryFolded ? (
+              <LuChevronRight className="text-gray-400 group-hover:text-white transition-colors" size={14} />
+            ) : (
+              <LuChevronDown className="text-gray-400 group-hover:text-white transition-colors" size={14} />
+            )}
+            <FiClock className="text-gray-400" size={14} />
+            <span className="text-xs font-semibold text-white uppercase tracking-[0.08em]">
+              History
             </span>
+            <span className="text-[10px] text-gray-500 font-mono">
+              ({images.length})
+            </span>
+          </button>
+
+          {branches.length > 0 && !isHistoryFolded && (
             <select
-              key={currentBranchId}
-              value={currentBranchId}
+              value={currentBranchId || ""}
               onChange={(e) => handleBranchChange(e.target.value)}
-              className="w-full p-2.5 bg-white/4 border border-white/[0.08] rounded-xl text-white text-sm outline-none focus:border-white/[0.15] transition-colors mb-4 cursor-pointer"
+              className="text-xs bg-white/[0.04] border border-white/[0.08] rounded-lg px-2 py-1 text-gray-300 outline-none hover:border-white/20 transition-colors cursor-pointer"
             >
-              {branches.map((branch) => (
-                <option key={branch._id} value={branch._id} className="bg-[#0f1219]">
-                  {branch.name}
+              {branches.map((b: Record<string, string>) => (
+                <option key={b._id} value={b._id} className="bg-[#0f131d]">
+                  {b.name}
                 </option>
               ))}
             </select>
-          </>
-        )}
-
-        <div className="flex items-center gap-2">
-          <FiClock size={14} className="text-gray-500" />
-          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
-            Version History
-          </span>
-          <span className="ml-auto text-[11px] text-gray-600 bg-white/4 px-2 py-0.5 rounded-full font-mono">
-            {images.length}
-          </span>
+          )}
         </div>
-      </div>
 
-      <Separator className="bg-white/[0.06] shrink-0" />
+        {/* History Content */}
+        {!isHistoryFolded && (
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 custom-scrollbar">
+            {images.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-32 text-center text-gray-500 p-4">
+                <FiClock size={20} className="mb-2 opacity-40 text-gray-400" />
+                <p className="text-xs font-medium text-gray-400">No Generations Yet</p>
+                <p className="text-[11px] text-gray-600 mt-1">
+                  Generated images will appear here.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {[...images].reverse().map((img, revIndex) => {
+                  const index = images.length - 1 - revIndex;
+                  const isSelected = selectedNodeId === img.id;
+                  const isEditing = editingImageId === img.id;
 
-      {/* History List with smooth overflow scrolling */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-3">
-        {images.length === 0 ? (
-          <div className="py-8 text-center text-xs text-gray-500">
-            No history yet
+                  return (
+                    <li key={img.id || index}>
+                      <div
+                        onClick={() => {
+                          setSelectedNodeId(img.id);
+                          if (img.src) setLastGeneratedImage(img.src);
+                        }}
+                        className={`group relative rounded-xl border transition-all duration-200 cursor-pointer overflow-hidden ${
+                          isEditing
+                            ? "bg-amber-500/[0.08] border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)] ring-1 ring-amber-500/30"
+                            : isSelected
+                            ? "bg-blue-500/10 border-blue-500/40 shadow-[0_0_20px_rgba(59,130,246,0.15)]"
+                            : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05] hover:border-white/[0.12]"
+                        }`}
+                      >
+                        {/* Thumbnail */}
+                        <div className="relative aspect-video w-full overflow-hidden bg-black/40">
+                          <img
+                            src={img.src || ""}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                            alt={img.prompt || "Generated"}
+                          />
+
+                          {/* Hover overlay with Edit button */}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEditClick(img.id);
+                              }}
+                              className="absolute bottom-2 right-2 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-medium rounded-lg shadow-lg flex items-center gap-1 transition-all cursor-pointer"
+                              title="Edit and refine this prompt"
+                            >
+                              <LuPencil size={11} />
+                              <span>Edit</span>
+                            </button>
+                          </div>
+
+                          {/* Version Badge */}
+                          <span className="absolute top-2 left-2 bg-black/60 backdrop-blur-sm text-[10px] text-gray-300 px-2 py-0.5 rounded-md font-mono">
+                            v{index + 1}
+                          </span>
+
+                          {/* Active Indicator */}
+                          {isSelected && (
+                            <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(59,130,246,0.6)]" />
+                          )}
+                        </div>
+
+                        {/* Metadata */}
+                        <div className="p-3">
+                          <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
+                            {img.prompt || "Untitled generation"}
+                          </p>
+                          <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/[0.04]">
+                            <span className="text-[10px] text-gray-500 font-mono">
+                              {(img as Record<string, unknown>).modelName ? String((img as Record<string, unknown>).modelName) : "Flash Image"}
+                            </span>
+                            <span className="text-[10px] text-gray-500">
+                              {formatTime((img as Record<string, unknown>).generatedAt as string | undefined)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
-        ) : (
-          <ul className="space-y-2">
-            {images.map((img, index) => {
-              const isSelected = selectedNodeId === img.id;
-              const isEditing = editingImageId === img.id;
-
-              return (
-                <li key={img.id}>
-                  <div
-                    onClick={() => {
-                      setSelectedNodeId(img.id);
-                      setLastGeneratedImage(img.src);
-                    }}
-                    className={`group relative rounded-xl overflow-hidden cursor-pointer transition-all duration-200 ${
-                      isSelected
-                        ? "ring-1 ring-blue-500/40 bg-white/4"
-                        : "hover:bg-white/[0.03]"
-                    } ${isEditing ? "ring-1 ring-amber-500/50" : ""}`}
-                  >
-                    {/* Image */}
-                    <div className="relative aspect-[16/10] overflow-hidden rounded-t-xl bg-[#080b12]">
-                      <img
-                        src={img.src || ""}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                        alt={img.prompt || "Generated"}
-                      />
-
-                      {/* Hover overlay with Edit button */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleEditClick(img.id);
-                          }}
-                          className="absolute bottom-2 right-2 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-medium rounded-lg shadow-lg flex items-center gap-1 transition-all cursor-pointer"
-                          title="Edit and refine this prompt"
-                        >
-                          <LuPencil size={11} />
-                          <span>Edit</span>
-                        </button>
-                      </div>
-
-                      {/* Version Badge */}
-                      <span className="absolute top-2 left-2 bg-black/60 backdrop-blur-sm text-[10px] text-gray-300 px-2 py-0.5 rounded-md font-mono">
-                        v{index + 1}
-                      </span>
-
-                      {/* Active Indicator */}
-                      {isSelected && (
-                        <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(59,130,246,0.6)]" />
-                      )}
-                    </div>
-
-                    {/* Metadata */}
-                    <div className="p-3">
-                      <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
-                        {img.prompt || "Untitled generation"}
-                      </p>
-                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/[0.04]">
-                        <span className="text-[10px] text-gray-600 font-mono">
-                          {(img as any).modelName ? "Gemini Flash" : "Default"}
-                        </span>
-                        <span className="text-[10px] text-gray-600">
-                          {formatTime((img as any).generatedAt)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
         )}
       </div>
 
-      {/* Unsaved indicator without redundant pull/push buttons */}
+      {/* Divider */}
+      <div className="h-px bg-white/[0.08] shrink-0" />
+
+      {/* ============ BOTTOM PANEL: SEGMENT EDITOR ============ */}
+      <div
+        className="flex flex-col shrink-0 transition-all duration-300"
+        style={{
+          flex: isSegmentFolded ? "0 0 auto" : isHistoryFolded ? "1 1 0%" : "1 1 50%",
+          minHeight: isSegmentFolded ? 0 : 120,
+          overflow: "hidden",
+        }}
+      >
+        {/* Segment Header */}
+        <div className="px-5 py-3 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsSegmentFolded((v) => !v)}
+            className="flex items-center gap-2 cursor-pointer group"
+          >
+            {isSegmentFolded ? (
+              <LuChevronRight className="text-gray-400 group-hover:text-white transition-colors" size={14} />
+            ) : (
+              <LuChevronDown className="text-gray-400 group-hover:text-white transition-colors" size={14} />
+            )}
+            <LuScanLine className="text-blue-400" size={14} />
+            <span className="text-xs font-semibold text-white uppercase tracking-[0.08em]">
+              Segments
+            </span>
+          </button>
+        </div>
+
+        {/* Segment Content */}
+        {!isSegmentFolded && (
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 custom-scrollbar">
+            <SegmentEditorPanel
+              currentImageSrc={activeImageSrc}
+              projectId={currentProjectId?.replace("backend-", "")}
+              onImageEdited={handleSegmentEditResult}
+            />
+            <DoubleQualityPanel
+              currentImageSrc={activeImageSrc}
+              activePrompt={selectedImage?.prompt || images[images.length - 1]?.prompt}
+              projectId={currentProjectId?.replace("backend-", "")}
+              onCorrectedImage={handleSegmentEditResult}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Unsaved indicator */}
       {hasUnsavedChanges && isLoggedIn && (
         <div className="px-5 py-3 border-t border-white/[0.06] bg-amber-500/[0.03] shrink-0">
           <p className="text-[11px] text-amber-400 flex items-center gap-1.5 font-medium">
@@ -265,7 +369,7 @@ export const HistorySideBar = () => {
               onClick={discardAndSwitch}
               className="text-xs border-white/[0.08] text-gray-300 hover:bg-red-500/10 hover:text-red-400"
             >
-              Discard & Switch
+              Discard &amp; Switch
             </Button>
           </DialogFooter>
         </DialogContent>

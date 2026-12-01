@@ -7,6 +7,15 @@ import { FaCodePullRequest } from "react-icons/fa6";
 import * as api from "@/lib/api";
 import * as Table from "@/components/ui/table";
 
+type BranchRecord = { _id: string; isMain: boolean };
+type PullRequestRecord = {
+  _id: string;
+  title: string;
+  createdBy: { username: string };
+  fromBranch: { name: string };
+  toBranch?: { name: string };
+};
+
 export const PullRequestsTab = ({
   projectId,
   open,
@@ -24,12 +33,12 @@ export const PullRequestsTab = ({
   } = useProjectStore();
   const { setLastGeneratedImage } = useImageStore();
 
-  const { data: prs = [], refetch } = useQuery({
+  const { data: prs = [], refetch } = useQuery<PullRequestRecord[]>({
     queryKey: ["pullRequests", projectId],
     queryFn: () => api.getPRs(projectId),
   });
 
-  const { data: branches = [] } = useQuery({
+  const { data: branches = [] } = useQuery<BranchRecord[]>({
     queryKey: ["branches", projectId],
     queryFn: () => api.getBranches(projectId),
   });
@@ -37,7 +46,7 @@ export const PullRequestsTab = ({
   const acceptMutation = useMutation({
     mutationFn: async (prId: string) => {
       await api.acceptPR(prId);
-      const mainBranch = branches.find((b: any) => b.isMain);
+      const mainBranch = branches.find((branch) => branch.isMain);
       if (!mainBranch) throw new Error("Main branch not found");
       const latest = await api.pullLatest(mainBranch._id);
       return { latest, mainBranchId: mainBranch._id };
@@ -101,7 +110,7 @@ export const PullRequestsTab = ({
                   {pr.createdBy.username}
                 </Table.TableCell>
                 <Table.TableCell className="py-4 px-4">
-                  {pr.fromBranch.name} → {pr.toBranch.name || "main"}
+                  {pr.fromBranch.name} → {pr.toBranch?.name || "main"}
                 </Table.TableCell>
                 <Table.TableCell className="py-4 px-4">
                   <Button

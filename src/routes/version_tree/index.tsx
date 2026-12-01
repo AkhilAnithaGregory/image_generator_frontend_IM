@@ -17,7 +17,7 @@ import { useProjectStore } from "@/lib/store/useProjectStore";
 import ImageDialog from "@/components/content/imageDialog";
 import DefaultLayout from "@/lib/layouts/defaultLayout";
 import { Button } from "@/components/ui/button";
-import { LuGitBranch, LuMaximize2, LuArrowLeftRight, LuInfo, LuX } from "react-icons/lu";
+import { LuGitBranch, LuMaximize2, LuArrowLeftRight, LuInfo, LuX, LuLayers } from "react-icons/lu";
 
 export const Route = createFileRoute("/version_tree/")({
   component: RouteComponent,
@@ -27,7 +27,12 @@ const nodeWidth = 180;
 const nodeHeight = 130;
 
 const CustomNode: React.FC<{ data: { img?: ImageItem } }> = ({ data }) => {
+  const isSegment =
+    (data.img as any)?.subType === "segment-edit" ||
+    data.img?.prompt?.toLowerCase().includes("segment");
+
   const getBorderColor = () => {
+    if (isSegment) return "#a855f7"; // purple for segment edit
     if (!data.img?.parentId) return "rgba(255, 255, 255, 0.4)";
 
     const hasDrawing = !!data.img?.drawingImage;
@@ -50,13 +55,24 @@ const CustomNode: React.FC<{ data: { img?: ImageItem } }> = ({ data }) => {
         border: `2px solid ${getBorderColor()}`,
         overflow: "hidden",
         background: "#0f131d",
-        boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+        boxShadow: isSegment
+          ? "0 8px 24px rgba(168, 85, 247, 0.35)"
+          : "0 8px 24px rgba(0,0,0,0.45)",
         transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
         cursor: "pointer",
+        position: "relative",
       }}
       className="hover:scale-105 hover:shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
     >
       <Handle type="target" position={Position.Top} className="!bg-blue-400 !w-2 !h-2" />
+
+      {/* Segment Change HUD Badge */}
+      {isSegment && (
+        <div className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md bg-purple-600/90 text-[9px] font-bold text-white shadow-md flex items-center gap-1 border border-purple-400/30 backdrop-blur-sm">
+          <LuLayers size={10} />
+          <span>SEGMENT</span>
+        </div>
+      )}
 
       <div style={{ width: "100%", height: 86, overflow: "hidden", background: "#080b12" }}>
         {data.img?.src ? (
@@ -365,6 +381,7 @@ function RouteComponent() {
                 { color: "#ef4444", label: "Drawing Mask" },
                 { color: "#3b82f6", label: "Reference Upload" },
                 { color: "#f97316", label: "Drawing + Upload" },
+                { color: "#a855f7", label: "Segment Change (HUD)" },
               ].map((item, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <span

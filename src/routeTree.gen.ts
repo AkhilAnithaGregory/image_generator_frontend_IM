@@ -16,6 +16,11 @@ import { Route as Public_repositoriesIndexRouteImport } from './routes/public_re
 import { Route as ProjectIndexRouteImport } from './routes/project/index'
 import { Route as NotificationIndexRouteImport } from './routes/notification/index'
 import { Route as ProjectProjectIdRouteImport } from './routes/project/$projectId'
+import { Route as GenerateVideoRouteImport } from './routes/generate/video'
+import { Route as GenerateTextToAudioRouteImport } from './routes/generate/text-to-audio'
+import { Route as GenerateMusicRouteImport } from './routes/generate/music'
+import { Route as GenerateImageRouteImport } from './routes/generate/image'
+import { Route as GenerateDetectErrorRouteImport } from './routes/generate/detect-error'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as AuthLoginRouteImport } from './routes/auth/login'
 import { Route as Version_treeCompareIndexRouteImport } from './routes/version_tree/compare/index'
@@ -56,6 +61,31 @@ const ProjectProjectIdRoute = ProjectProjectIdRouteImport.update({
   path: '/project/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GenerateVideoRoute = GenerateVideoRouteImport.update({
+  id: '/generate/video',
+  path: '/generate/video',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenerateTextToAudioRoute = GenerateTextToAudioRouteImport.update({
+  id: '/generate/text-to-audio',
+  path: '/generate/text-to-audio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenerateMusicRoute = GenerateMusicRouteImport.update({
+  id: '/generate/music',
+  path: '/generate/music',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenerateImageRoute = GenerateImageRouteImport.update({
+  id: '/generate/image',
+  path: '/generate/image',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenerateDetectErrorRoute = GenerateDetectErrorRouteImport.update({
+  id: '/generate/detect-error',
+  path: '/generate/detect-error',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthSignupRoute = AuthSignupRouteImport.update({
   id: '/auth/signup',
   path: '/auth/signup',
@@ -77,6 +107,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/generate/detect-error': typeof GenerateDetectErrorRoute
+  '/generate/image': typeof GenerateImageRoute
+  '/generate/music': typeof GenerateMusicRoute
+  '/generate/text-to-audio': typeof GenerateTextToAudioRoute
+  '/generate/video': typeof GenerateVideoRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/notification/': typeof NotificationIndexRoute
   '/project/': typeof ProjectIndexRoute
@@ -89,6 +124,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/generate/detect-error': typeof GenerateDetectErrorRoute
+  '/generate/image': typeof GenerateImageRoute
+  '/generate/music': typeof GenerateMusicRoute
+  '/generate/text-to-audio': typeof GenerateTextToAudioRoute
+  '/generate/video': typeof GenerateVideoRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/notification': typeof NotificationIndexRoute
   '/project': typeof ProjectIndexRoute
@@ -102,6 +142,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/auth/login': typeof AuthLoginRoute
   '/auth/signup': typeof AuthSignupRoute
+  '/generate/detect-error': typeof GenerateDetectErrorRoute
+  '/generate/image': typeof GenerateImageRoute
+  '/generate/music': typeof GenerateMusicRoute
+  '/generate/text-to-audio': typeof GenerateTextToAudioRoute
+  '/generate/video': typeof GenerateVideoRoute
   '/project/$projectId': typeof ProjectProjectIdRoute
   '/notification/': typeof NotificationIndexRoute
   '/project/': typeof ProjectIndexRoute
@@ -116,6 +161,11 @@ export interface FileRouteTypes {
     | '/'
     | '/auth/login'
     | '/auth/signup'
+    | '/generate/detect-error'
+    | '/generate/image'
+    | '/generate/music'
+    | '/generate/text-to-audio'
+    | '/generate/video'
     | '/project/$projectId'
     | '/notification/'
     | '/project/'
@@ -128,6 +178,11 @@ export interface FileRouteTypes {
     | '/'
     | '/auth/login'
     | '/auth/signup'
+    | '/generate/detect-error'
+    | '/generate/image'
+    | '/generate/music'
+    | '/generate/text-to-audio'
+    | '/generate/video'
     | '/project/$projectId'
     | '/notification'
     | '/project'
@@ -140,6 +195,11 @@ export interface FileRouteTypes {
     | '/'
     | '/auth/login'
     | '/auth/signup'
+    | '/generate/detect-error'
+    | '/generate/image'
+    | '/generate/music'
+    | '/generate/text-to-audio'
+    | '/generate/video'
     | '/project/$projectId'
     | '/notification/'
     | '/project/'
@@ -153,6 +213,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthLoginRoute: typeof AuthLoginRoute
   AuthSignupRoute: typeof AuthSignupRoute
+  GenerateDetectErrorRoute: typeof GenerateDetectErrorRoute
+  GenerateImageRoute: typeof GenerateImageRoute
+  GenerateMusicRoute: typeof GenerateMusicRoute
+  GenerateTextToAudioRoute: typeof GenerateTextToAudioRoute
+  GenerateVideoRoute: typeof GenerateVideoRoute
   ProjectProjectIdRoute: typeof ProjectProjectIdRoute
   NotificationIndexRoute: typeof NotificationIndexRoute
   ProjectIndexRoute: typeof ProjectIndexRoute
@@ -213,6 +278,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/generate/video': {
+      id: '/generate/video'
+      path: '/generate/video'
+      fullPath: '/generate/video'
+      preLoaderRoute: typeof GenerateVideoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/generate/text-to-audio': {
+      id: '/generate/text-to-audio'
+      path: '/generate/text-to-audio'
+      fullPath: '/generate/text-to-audio'
+      preLoaderRoute: typeof GenerateTextToAudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/generate/music': {
+      id: '/generate/music'
+      path: '/generate/music'
+      fullPath: '/generate/music'
+      preLoaderRoute: typeof GenerateMusicRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/generate/image': {
+      id: '/generate/image'
+      path: '/generate/image'
+      fullPath: '/generate/image'
+      preLoaderRoute: typeof GenerateImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/generate/detect-error': {
+      id: '/generate/detect-error'
+      path: '/generate/detect-error'
+      fullPath: '/generate/detect-error'
+      preLoaderRoute: typeof GenerateDetectErrorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/signup': {
       id: '/auth/signup'
       path: '/auth/signup'
@@ -241,6 +341,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthLoginRoute: AuthLoginRoute,
   AuthSignupRoute: AuthSignupRoute,
+  GenerateDetectErrorRoute: GenerateDetectErrorRoute,
+  GenerateImageRoute: GenerateImageRoute,
+  GenerateMusicRoute: GenerateMusicRoute,
+  GenerateTextToAudioRoute: GenerateTextToAudioRoute,
+  GenerateVideoRoute: GenerateVideoRoute,
   ProjectProjectIdRoute: ProjectProjectIdRoute,
   NotificationIndexRoute: NotificationIndexRoute,
   ProjectIndexRoute: ProjectIndexRoute,

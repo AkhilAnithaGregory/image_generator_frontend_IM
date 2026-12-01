@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useAuthStore } from "@/lib/store/authStore";
@@ -9,10 +9,28 @@ import * as api from "@/lib/api";
 import * as Dialog from "@/components/ui/dialog";
 import * as Table from "@/components/ui/table";
 
+type Collaborator = {
+  _id: string;
+  user: {
+    _id: string;
+    username: string;
+    email: string;
+  };
+};
+
+type ProjectCollaborators = {
+  owner: {
+    _id: string;
+    username: string;
+    email: string;
+  };
+  collaborators: Collaborator[];
+};
+
 function ProjectSettings({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
-  const [projectName, setProjectName] = useState("");
+  const [projectName, setProjectName] = useState<string | null>(null);
 
   const { data: project } = useQuery({
     queryKey: ["project", projectId],
@@ -23,7 +41,7 @@ function ProjectSettings({ projectId }: { projectId: string }) {
   const { user } = useAuthStore();
   const [removeUserId, setRemoveUserId] = useState<string | null>(null);
 
-  const { data: collaboratorsData } = useQuery({
+  const { data: collaboratorsData } = useQuery<ProjectCollaborators>({
     queryKey: ["collaborators", projectId],
     queryFn: () => api.getCollaborators(projectId),
     enabled: !!projectId,
@@ -39,15 +57,15 @@ function ProjectSettings({ projectId }: { projectId: string }) {
     },
   });
 
-  const isOwner = collaboratorsData?.owner?._id === user?.id;
-
-  useEffect(() => {
-    if (project?.project?.name) setProjectName(project.project.name);
-  }, [project?.project?.name]);
+  const isOwner = collaboratorsData?.owner?._id === user?._id;
 
   const renameProject = useMutation({
-    mutationFn: () => api.updateProject(projectId, { name: projectName.trim() }),
+    mutationFn: () =>
+      api.updateProject(projectId, {
+        name: (projectName ?? project?.project?.name ?? "").trim(),
+      }),
     onSuccess: () => {
+      setProjectName(null);
       queryClient.invalidateQueries({ queryKey: ["project", projectId] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
@@ -93,7 +111,7 @@ function ProjectSettings({ projectId }: { projectId: string }) {
             }}
           >
             <input
-              value={projectName}
+              value={projectName ?? project.project.name}
               onChange={(event) => setProjectName(event.target.value)}
               aria-label="Project name"
               maxLength={100}
@@ -104,8 +122,9 @@ function ProjectSettings({ projectId }: { projectId: string }) {
               variant="create_new"
               disabled={
                 renameProject.isPending ||
-                !projectName.trim() ||
-                projectName.trim() === project.project.name
+                !(projectName ?? project.project.name).trim() ||
+                (projectName ?? project.project.name).trim() ===
+                  project.project.name
               }
             >
               {renameProject.isPending ? "Saving..." : "Save name"}
@@ -144,7 +163,8 @@ function ProjectSettings({ projectId }: { projectId: string }) {
             </div>
           </div>
         )}
-        <div>
+        {isOwner && (
+          <div>
           <h4 className="text-lg font-semibold mb-2">Manage Visibility</h4>
           <Switch
             checked={project?.project?.visibility === "public"}
@@ -156,10 +176,12 @@ function ProjectSettings({ projectId }: { projectId: string }) {
               })
             }
           />
-        </div>
+          </div>
+        )}
       </div>
 
-      <div>
+      {isOwner && (
+        <div>
         <h4 className="text-start pb-3 text-2xl text-white">Manage access</h4>
         <div className="flex gap-2">
           <input
@@ -176,7 +198,8 @@ function ProjectSettings({ projectId }: { projectId: string }) {
             Add People
           </Button>
         </div>
-      </div>
+        </div>
+      )}
       <div>
         <Table.Table>
           <Table.TableHeader className="bg-[#151B23]">
@@ -205,7 +228,7 @@ function ProjectSettings({ projectId }: { projectId: string }) {
               <Table.TableCell className="py-4 px-4"></Table.TableCell>
             </Table.TableRow>
             {collaboratorsData?.collaborators.map((c) => (
-              <Table.TableRow key={c.id} className="hover:bg-gray-900/50">
+              <Table.TableRow key={c._id} className="hover:bg-gray-900/50">
                 <Table.TableCell className="py-4 px-4">
                   <p className="text-lg font-medium text-start">
                     {c.user.username}

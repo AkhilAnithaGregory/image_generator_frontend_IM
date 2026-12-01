@@ -9,16 +9,19 @@ import { GrRevert } from "react-icons/gr";
 import { useProjectStore } from "@/lib/store/useProjectStore";
 import { useImageStore } from "@/lib/store/useImageStore";
 import type { LineType } from "../../ui/DrawingCanvas";
-import { BASE_URL } from "@/lib/defaultValues";
 import { CommitDialog } from "../commitDialog";
 import { useAuthStore } from "@/lib/store/authStore";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Spinner } from "@/components/ui/spinner";
 import * as api from "@/lib/api";
 import { RiImageCircleAiFill } from "react-icons/ri";
 import { LuPencil, LuImagePlus, LuPlus, LuTrash2 } from "react-icons/lu";
+import { PiTreeStructure } from "react-icons/pi";
+import { ModelSelector } from "@/components/common/ModelSelector";
+import { PromptEnhancer } from "@/components/common/PromptEnhancer";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { openBackendProject } from "@/lib/helper/openBackendProject";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,7 +36,7 @@ import {
 interface GeneratorSideBarProps {
   onRevert?: () => void;
   getDrawingFile?: () => Promise<File | null> | File | null;
-  lines: any;
+  lines: LineType[];
   setLines: React.Dispatch<React.SetStateAction<LineType[]>>;
   isGenerating: boolean;
   setIsGenerating: (v: boolean) => void;
@@ -43,7 +46,6 @@ interface GeneratorSideBarProps {
 
 export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
   getDrawingFile,
-  lines,
   setLines,
   isGenerating,
   setIsGenerating,
@@ -51,6 +53,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
   setShowCommitDialog,
 }) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const {
     projects,
     currentProjectId,
@@ -66,7 +69,6 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     resetLiveContext,
     currentBranchId,
     lastKnownVersion,
-    setLastKnownVersion,
   } = useProjectStore();
 
   const { user, token } = useAuthStore();
@@ -302,6 +304,9 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     formData.append("modelName", modelName);
     formData.append("aspectRatio", aspectRatio);
     formData.append("style", style);
+    if (backendProjectId) {
+      formData.append("projectId", backendProjectId);
+    }
     // Always send previousImage when a canvas image exists — the backend uses it for
     // inpainting (with drawing), compositing reference subjects into the scene, or
     // generating variations. Without it, reference images are treated as standalone.
@@ -313,12 +318,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     try {
       setIsGenerating(true);
 
-      const response = await fetch(BASE_URL + "/generate", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await response.json();
+      const data = await api.generateImage(formData);
 
       // Guard: never set parentId to the image's own ID
       const effectiveParentId = editingImageId
@@ -340,8 +340,14 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
         generatedAt: Date.now(),
       };
 
-      // If in edit mode, replace the image in-place
-      if (editingImageId) {
+      if (isLoggedIn && data.project && !backendProjectId && !currentProjectId) {
+        await openBackendProject(data.project);
+        setSelectedNodeId(data.imageId);
+        setLastGeneratedImage(data.image);
+        setHasUnsavedChanges(false);
+        clearEditing();
+        queryClient.invalidateQueries({ queryKey: ["projects"] });
+      } else if (editingImageId) {
         replaceImageInProject(editingImageId, imageObj);
         clearEditing();
       } else if (!currentProjectId) {
@@ -408,24 +414,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     if (isLoggedIn) {
       const selected = backendProjects.find((p: any) => p._id === selectedId);
       if (!selected) return;
-
-      const draftProjectId = `backend-${selected._id}`;
-      const exists = projects.some((p) => p.id === draftProjectId);
-
-      if (!exists) {
-        useProjectStore
-          .getState()
-          .createDraftProjectWithId(draftProjectId, selected.name, []);
-      } else {
-        setCurrentProject(draftProjectId);
-      }
-
-      api.pullLatest(selected.liveBranch).then((data) => {
-        useProjectStore.getState().updateProjectImages(data.state.images);
-        useProjectStore
-          .getState()
-          .setBackendProject(selected._id, selected.liveBranch, data.version);
-      });
+      openBackendProject(selected);
     } else {
       setCurrentProject(selectedId);
     }
@@ -447,12 +436,23 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
           <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
             Project
           </span>
-          {isLoggedIn && backendProjectId && (
-            <span className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              Live Synced
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/version_tree" })}
+              className="flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded-md transition-colors cursor-pointer"
+              title="Open Unified Project Asset Tree"
+            >
+              <PiTreeStructure className="w-3 h-3" />
+              <span>Asset Tree</span>
+            </button>
+            {isLoggedIn && backendProjectId && (
+              <span className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                Live Synced
+              </span>
+            )}
+          </div>
         </div>
 
         <select
@@ -498,9 +498,17 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             <label className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
               Prompt
             </label>
-            <span className="text-[10px] text-gray-600 font-mono">
-              {prompt.length} chars
-            </span>
+            <div className="flex items-center gap-2">
+              <PromptEnhancer
+                prompt={prompt}
+                onEnhanced={(newPrompt) => setPrompt(newPrompt)}
+                modality="image"
+                style={style}
+              />
+              <span className="text-[10px] text-gray-600 font-mono">
+                {prompt.length} chars
+              </span>
+            </div>
           </div>
           <textarea
             id="prompt-input"
@@ -518,28 +526,12 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
           />
         </div>
 
-        {/* AI Model Selector */}
-        <div>
-          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500 mb-1.5 block">
-            AI Model
-          </span>
-          <select
-            id="model"
-            value={modelName}
-            onChange={(e) => setModelName(e.target.value)}
-            className="w-full p-2.5 bg-white/4 border border-white/8 rounded-xl text-white text-sm outline-none focus:border-white/15 transition-colors"
-          >
-            <option
-              value="gemini-3.1-flash-image-preview"
-              className="bg-[#0f1219]"
-            >
-              Gemini 3.1 Flash (Fast & Sharp)
-            </option>
-            <option value="gemini-2.5-flash-image" className="bg-[#0f1219]">
-              Gemini 2.5 Flash
-            </option>
-          </select>
-        </div>
+        {/* Centralized AI Model Selector */}
+        <ModelSelector
+          category="image"
+          value={modelName}
+          onChange={(id) => setModelName(id)}
+        />
 
         {/* Preset Styles */}
         <div>
@@ -859,6 +851,8 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Unified Project Asset Tree */}
     </div>
   );
 };

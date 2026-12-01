@@ -77,6 +77,7 @@ function RouteComponent() {
       cell: ({ row }) => (
         <Button
           variant="destructive"
+          aria-label={`Delete branch ${row.original.name}`}
           onClick={async () => {
             await api.deleteBranch(row.original._id);
             queryClient.invalidateQueries({

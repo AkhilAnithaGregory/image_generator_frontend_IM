@@ -91,6 +91,104 @@ export const generateImage = async (formData: FormData) => {
     return data;
 };
 
+/* ✅ CENTRALIZED MODEL MANAGEMENT */
+export const getModels = (category?: string) =>
+    request(`/models${category ? `?category=${category}` : ""}`);
+export const enhancePrompt = (data: { prompt: string; modality?: string; style?: string }) =>
+    requestJSON("/models/enhance-prompt", "POST", data);
+
+/* ✅ VIDEO GENERATION */
+export const generateVideo = async (formData: FormData) => {
+    const res = await fetch(`${BASE_URL}/video/generate`, {
+        method: "POST",
+        headers: {
+            ...getAuthHeaders(),
+        },
+        body: formData,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        throw new Error(data.message || "Video generation failed");
+    }
+    return data;
+};
+export const getVideoHistory = (projectId?: string) =>
+    request(`/video/history${projectId ? `?projectId=${projectId}` : ""}`);
+export const deleteVideoAsset = (id: string) =>
+    request(`/video/${id}`, { method: "DELETE" });
+
+/* ✅ MUSIC GENERATION (LYRIA) */
+export const generateMusic = (data: {
+    prompt: string;
+    modelName?: string;
+    genre?: string;
+    mood?: string;
+    duration?: number;
+    instruments?: string;
+    vocalOption?: string;
+    lyrics?: string;
+    projectId?: string;
+}) => requestJSON("/music/generate", "POST", data);
+export const getMusicHistory = (projectId?: string) =>
+    request(`/music/history${projectId ? `?projectId=${projectId}` : ""}`);
+export const deleteMusicAsset = (id: string) =>
+    request(`/music/${id}`, { method: "DELETE" });
+
+/* ✅ TEXT TO AUDIO (TTS) */
+export const generateTTS = (data: {
+    text: string;
+    modelName?: string;
+    voice?: string;
+    language?: string;
+    speechStyle?: string;
+    speed?: number;
+    projectId?: string;
+}) => requestJSON("/tts/generate", "POST", data);
+
+/* ✅ DETECT ERROR / DEFECT INSPECTION */
+export const analyzeDefects = async (formData: FormData) => {
+    const res = await fetch(`${BASE_URL}/inspect/analyze`, {
+        method: "POST",
+        headers: {
+            ...getAuthHeaders(),
+        },
+        body: formData,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        throw new Error(data.message || "Defect analysis failed");
+    }
+    return data;
+};
+export const getInspectionReports = (projectId?: string) =>
+    request(`/inspect/reports${projectId ? `?projectId=${projectId}` : ""}`);
+export const getInspectionReport = (id: string) =>
+    request(`/inspect/reports/${id}`);
+export const deleteInspectionReport = (id: string) =>
+    request(`/inspect/reports/${id}`, { method: "DELETE" });
+
+/* ✅ IMAGE SEGMENTATION & QUALITY VERIFICATION */
+export const segmentImage = (data: { imageUrl?: string }) =>
+    requestJSON("/generate/segment", "POST", data);
+export const verifyImageQuality = (data: { imageUrl: string; prompt?: string }) =>
+    requestJSON("/generate/verify-quality", "POST", data);
+export const editSegment = (data: {
+    baseImageUrl: string;
+    segmentId: string;
+    segmentLabel?: string;
+    editPrompt: string;
+    projectId?: string;
+    modelName?: string;
+}) => requestJSON("/generate/edit-segment", "POST", data);
+
+/* ✅ UNIFIED PROJECT ASSETS */
+export const getProjectAssets = (projectId: string) =>
+    request(`/assets/project/${projectId}`);
+export const updateProjectAsset = (id: string, data: { title: string }) =>
+    requestJSON(`/assets/${id}`, "PUT", data);
+export const deleteProjectAsset = (id: string) =>
+    request(`/assets/${id}`, { method: "DELETE" });
+
 /* ✅ INVITES */
 export const sendInvite = (projectId: string, data: { email: string }) => requestJSON(`/invite/${projectId}`, "POST", data);
 export const acceptInvite = (inviteId: string) => request(`/invite/accept/${inviteId}`, { method: "POST", });

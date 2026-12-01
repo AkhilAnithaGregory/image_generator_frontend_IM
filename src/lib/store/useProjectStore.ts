@@ -5,6 +5,12 @@ export type ImageItem = {
   id: string;
   src: string | null;
   prompt?: string;
+  parentId?: string | null;
+  drawingImage?: string | null;
+  previousImage?: string | null;
+  modelName?: string | null;
+  aspectRatio?: string | null;
+  uploadedImages?: string[];
   [key: string]: unknown;
 };
 
@@ -36,6 +42,7 @@ interface ProjectStoreState {
   setCurrentBranchId: (branchId: string) => void;
   setLastKnownVersion: (v: number) => void;
   setHasUnsavedChanges: (v: boolean) => void;
+  resetLiveContext: () => void;
 }
 
 export const useProjectStore = create<ProjectStoreState>()(
