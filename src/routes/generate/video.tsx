@@ -8,6 +8,7 @@ import { useProjectStore } from "@/lib/store/useProjectStore";
 import * as api from "@/lib/api";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
+import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
 import { toast } from "sonner";
 import {
@@ -65,6 +66,13 @@ function VideoGenerationPage() {
   const [isMuted, setIsMuted] = useState(false);
   const [progress, setProgress] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [deepAnalysis, setDeepAnalysis] = useState(false);
+  const [lastQaInfo, setLastQaInfo] = useState<{
+    qaStatus?: string;
+    qaApproved?: boolean;
+    repairAttempts?: number;
+    qaSummary?: string;
+  } | null>(null);
   const [videoToDelete, setVideoToDelete] = useState<{ id: string; title: string } | null>(null);
 
   const navigate = useNavigate();
@@ -129,6 +137,7 @@ function VideoGenerationPage() {
       formData.append("mode", mode);
       formData.append("duration", duration.toString());
       formData.append("aspectRatio", aspectRatio);
+      formData.append("deepAnalysis", String(deepAnalysis));
       if (negativePrompt) formData.append("negativePrompt", negativePrompt);
       if (rawProjectId) formData.append("projectId", rawProjectId);
       if (referenceFile && mode === "image-to-video") {
@@ -140,7 +149,26 @@ function VideoGenerationPage() {
 
       if (res.videoUrl) {
         setActiveVideoUrl(res.videoUrl);
-        toast.success("Video generated successfully!");
+        if (res.deepAnalysis) {
+          setLastQaInfo({
+            qaStatus: res.qaStatus,
+            qaApproved: res.qaApproved,
+            repairAttempts: res.repairAttempts,
+            qaSummary: res.qaSummary,
+          });
+          if (res.qaApproved) {
+            toast.success(
+              res.repairAttempts > 0
+                ? `Video generated & passed AI-assisted QA after ${res.repairAttempts} replacement(s)!`
+                : "Video generated & passed AI-assisted QA!"
+            );
+          } else {
+            toast.warning("Video Deep Analysis did not pass QA; output marked unapproved.");
+          }
+        } else {
+          setLastQaInfo(null);
+          toast.success("Video generated successfully!");
+        }
         refetchHistory();
         queryClient.invalidateQueries({ queryKey: ["project-assets", rawProjectId] });
       }
@@ -394,6 +422,13 @@ function VideoGenerationPage() {
                 className="w-full p-2.5 bg-white/4 border border-white/8 rounded-xl text-white text-xs outline-none focus:border-purple-500/50"
               />
             </div>
+
+            <DeepAnalysisToggle
+              checked={deepAnalysis}
+              onChange={setDeepAnalysis}
+              accentColor="purple"
+              disabled={isGenerating}
+            />
           </div>
 
           {/* Generate Button Footer */}
@@ -503,10 +538,25 @@ function VideoGenerationPage() {
                 </div>
               </div>
 
-              <div className="w-full flex items-center justify-between px-2">
-                <span className="text-xs text-gray-400">
-                  Model: <strong className="text-gray-200">{modelName}</strong> ({aspectRatio})
-                </span>
+              <div className="w-full flex items-center justify-between px-2 flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-400">
+                    Model: <strong className="text-gray-200">{modelName}</strong> ({aspectRatio})
+                  </span>
+                  {lastQaInfo && (
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono border ${
+                        lastQaInfo.qaApproved
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                          : "bg-red-500/15 text-red-300 border-red-500/30"
+                      }`}
+                      title={lastQaInfo.qaSummary || ""}
+                    >
+                      {lastQaInfo.qaApproved ? "QA Passed" : "Unapproved (QA Failed)"}
+                      {lastQaInfo.repairAttempts ? ` · ${lastQaInfo.repairAttempts} repair(s)` : ""}
+                    </span>
+                  )}
+                </div>
                 <a
                   href={activeVideoUrl}
                   download="generated-video.mp4"

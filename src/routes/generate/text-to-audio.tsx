@@ -8,6 +8,7 @@ import { useProjectStore } from "@/lib/store/useProjectStore";
 import * as api from "@/lib/api";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
+import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
 import { toast } from "sonner";
 import {
@@ -78,6 +79,13 @@ function TextToAudioPage() {
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [deepAnalysis, setDeepAnalysis] = useState(false);
+  const [lastAudioQa, setLastAudioQa] = useState<{
+    qaApproved?: boolean;
+    repairAttempts?: number;
+    summary?: string;
+    similarity?: number;
+  } | null>(null);
   const navigate = useNavigate();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -138,6 +146,7 @@ function TextToAudioPage() {
         speechStyle,
         speed,
         projectId: rawProjectId,
+        deepAnalysis,
       });
 
       if (res.audioUrl) {
@@ -148,7 +157,26 @@ function TextToAudioPage() {
           audioRef.current.play();
           setIsPlaying(true);
         }
-        toast.success("Speech synthesized successfully!");
+        if (res.deepAnalysis) {
+          setLastAudioQa({
+            qaApproved: res.qaApproved,
+            repairAttempts: res.repairAttempts,
+            summary: res.audioQa?.summary,
+            similarity: res.audioQa?.transcriptComparison?.similarity,
+          });
+          if (res.qaApproved) {
+            toast.success(
+              res.repairAttempts > 0
+                ? `Speech passed AI-assisted QA after ${res.repairAttempts} replacement(s)!`
+                : "Speech passed AI-assisted QA!"
+            );
+          } else {
+            toast.warning("Speech Deep Analysis flagged issues; output marked unapproved.");
+          }
+        } else {
+          setLastAudioQa(null);
+          toast.success("Speech synthesized successfully!");
+        }
         queryClient.invalidateQueries({ queryKey: ["project-assets", rawProjectId] });
       }
     } catch (err: any) {
@@ -356,6 +384,13 @@ function TextToAudioPage() {
                 className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-amber-500"
               />
             </div>
+
+            <DeepAnalysisToggle
+              checked={deepAnalysis}
+              onChange={setDeepAnalysis}
+              accentColor="amber"
+              disabled={isGenerating}
+            />
           </div>
 
           <div className="p-4 border-t border-white/[0.06] bg-[#0c0f18]/80">
@@ -407,10 +442,25 @@ function TextToAudioPage() {
                 <p className="text-xs text-gray-400 line-clamp-2 italic">
                   &quot;{text.slice(0, 100)}...&quot;
                 </p>
-                <div className="flex items-center justify-center gap-2 pt-1 text-[11px] text-gray-500">
+                <div className="flex items-center justify-center gap-2 pt-1 text-[11px] text-gray-500 flex-wrap">
                   <span className="px-2 py-0.5 rounded-full bg-white/5">{voice}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white/5">{language}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white/5">{speed}x</span>
+                  {lastAudioQa && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-mono text-[10px] border ${
+                        lastAudioQa.qaApproved
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                          : "bg-red-500/15 text-red-300 border-red-500/30"
+                      }`}
+                      title={lastAudioQa.summary || ""}
+                    >
+                      {lastAudioQa.qaApproved ? "QA Passed" : "Unapproved (QA Failed)"}
+                      {typeof lastAudioQa.similarity === "number"
+                        ? ` · ${Math.round(lastAudioQa.similarity * 100)}% match`
+                        : ""}
+                    </span>
+                  )}
                 </div>
               </div>
 

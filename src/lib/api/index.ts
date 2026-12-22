@@ -128,6 +128,7 @@ export const generateMusic = (data: {
     vocalOption?: string;
     lyrics?: string;
     projectId?: string;
+    deepAnalysis?: boolean;
 }) => requestJSON("/music/generate", "POST", data);
 export const getMusicHistory = (projectId?: string) =>
     request(`/music/history${projectId ? `?projectId=${projectId}` : ""}`);
@@ -143,6 +144,7 @@ export const generateTTS = (data: {
     speechStyle?: string;
     speed?: number;
     projectId?: string;
+    deepAnalysis?: boolean;
 }) => requestJSON("/tts/generate", "POST", data);
 
 /* ✅ DETECT ERROR / DEFECT INSPECTION */
@@ -162,6 +164,8 @@ export const analyzeDefects = async (formData: FormData) => {
 };
 export const getInspectionReports = (projectId?: string) =>
     request(`/inspect/reports${projectId ? `?projectId=${projectId}` : ""}`);
+export const getInspectionReportByImage = (imageId: string) =>
+    request(`/inspect/reports/by-image/${encodeURIComponent(imageId)}`);
 export const getInspectionReport = (id: string) =>
     request(`/inspect/reports/${id}`);
 export const deleteInspectionReport = (id: string) =>

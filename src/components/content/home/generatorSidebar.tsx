@@ -19,6 +19,7 @@ import { LuPencil, LuImagePlus, LuPlus, LuTrash2 } from "react-icons/lu";
 import { PiTreeStructure } from "react-icons/pi";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
+import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
@@ -144,6 +145,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     "DSLR, 85mm lens, shallow depth of field, soft natural lighting, sharp focus on subject",
   );
   const [aspectRatio, setAspectRatio] = useState("1:1");
+  const [deepAnalysis, setDeepAnalysis] = useState(false);
 
   // When entering edit mode, pre-fill the prompt from the editing image
   const editingImage = editingImageId
@@ -300,10 +302,13 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
       formData.append("drawing", drawingFile);
     }
 
+    const clientImageId = editingImageId || `node-${Date.now()}`;
     formData.append("prompt", prompt);
     formData.append("modelName", modelName);
     formData.append("aspectRatio", aspectRatio);
     formData.append("style", style);
+    formData.append("deepAnalysis", String(deepAnalysis));
+    formData.append("clientImageId", clientImageId);
     if (backendProjectId) {
       formData.append("projectId", backendProjectId);
     }
@@ -325,7 +330,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
         ? editingImage?.parentId || null
         : selectedNodeId || projectImages[projectImages.length - 1]?.id || null;
 
-      const newId = editingImageId || `node-${Date.now()}`;
+      const newId = editingImageId || data.imageId || clientImageId;
 
       const imageObj = {
         id: newId,
@@ -338,7 +343,28 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
         modelName: data.modelName,
         aspectRatio: data.aspectRatio,
         generatedAt: Date.now(),
+        deepAnalysis: Boolean(data.deepAnalysis),
+        qaStatus: data.qaStatus || null,
+        qaApproved: data.qaApproved ?? null,
+        repairAttempts: data.repairAttempts ?? 0,
+        recheckOutcome: data.recheckOutcome || null,
+        reportId: data.reportId || null,
+        assetId: data.assetId || null,
       };
+
+      if (data.deepAnalysis) {
+        if (data.qaApproved) {
+          toast.success(
+            data.repairAttempts > 0
+              ? `AI-assisted QA passed after ${data.repairAttempts} repair attempt(s)`
+              : "AI-assisted QA passed"
+          );
+        } else {
+          toast.warning(
+            "Deep Analysis did not pass QA after repair attempts; output marked unapproved."
+          );
+        }
+      }
 
       if (isLoggedIn && data.project && !backendProjectId && !currentProjectId) {
         await openBackendProject(data.project);
@@ -665,6 +691,14 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             onChange={handleImageChange}
           />
         </div>
+
+        {/* Deep Analysis Switch */}
+        <DeepAnalysisToggle
+          checked={deepAnalysis}
+          onChange={setDeepAnalysis}
+          accentColor="blue"
+          disabled={isGenerating}
+        />
 
         {/* Main Generate / Update Button */}
         <Button

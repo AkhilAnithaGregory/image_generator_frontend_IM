@@ -57,6 +57,7 @@ interface DefectReportData {
   title: string;
   mediaUrl: string;
   mediaType: "image" | "video";
+  prompt?: string;
   summary: string;
   inspectionStatus: "PASS" | "WARNING" | "DEFECT_DETECTED" | "FAIL";
   defectCount: number;
@@ -64,6 +65,40 @@ interface DefectReportData {
   defects: DefectItem[];
   recommendations: string[];
   finalAssessment: string;
+  source?: "manual" | "deep_analysis";
+  deepAnalysis?: boolean;
+  qaApproved?: boolean | null;
+  imageId?: string | null;
+  assetId?: string | null;
+  version?: number | null;
+  repairAttempts?: number;
+  recheckOutcome?: string | null;
+  promptCompliance?: { compliant?: boolean; score?: number; notes?: string } | null;
+  referenceImageUrls?: string[];
+  inspectionMethod?: "gemini_baseline" | "hybrid";
+  geminiBaseline?: {
+    passed?: boolean;
+    inspectionStatus?: string;
+    defectCount?: number;
+    summary?: string;
+  } | null;
+  dinov2Comparison?: {
+    available?: boolean;
+    modelId?: string;
+    regionMode?: string;
+    similarityScore?: number | null;
+    reason?: string | null;
+    limitations?: string[];
+  } | null;
+  hybridResult?: {
+    passed?: boolean;
+    hasDefect?: boolean;
+    status?: string;
+    requiresReview?: boolean;
+    agreement?: string;
+    dinov2Similarity?: number | null;
+    reasons?: string[];
+  } | null;
   metadata?: { boundingBoxFormat?: string };
   createdAt: string;
 }
@@ -159,8 +194,10 @@ function DetectErrorPage() {
   );
   const [modelName, setModelName] = useState("gemini-3.8-flash");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<"image" | "video">("image");
+  const referenceInputRef = useRef<HTMLInputElement>(null);
 
   // Camera capture states
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -299,6 +336,9 @@ function DetectErrorPage() {
       toast.info("Analyzing with Gemini 3.8 Flash multimodal vision...");
       const formData = new FormData();
       formData.append("media", selectedFile);
+      if (referenceFile && mediaType === "image") {
+        formData.append("referenceMedia", referenceFile);
+      }
       formData.append("prompt", prompt);
       formData.append("modelName", modelName);
       if (rawProjectId) formData.append("projectId", rawProjectId);
@@ -513,6 +553,37 @@ function DetectErrorPage() {
               </div>
             )}
 
+            {/* Optional Original Reference Product Image for DINOv2 Hybrid Comparison */}
+            <div className="pt-1">
+              <input
+                ref={referenceInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => setReferenceFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => referenceInputRef.current?.click()}
+                  className="flex-1 py-2 px-3 bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 rounded-xl text-[11px] text-gray-300 transition-colors cursor-pointer truncate text-left"
+                >
+                  {referenceFile
+                    ? `Ref: ${referenceFile.name}`
+                    : "+ Original Reference Image (Optional, DINOv2)"}
+                </button>
+                {referenceFile && (
+                  <button
+                    type="button"
+                    onClick={() => setReferenceFile(null)}
+                    className="text-[11px] text-gray-400 hover:text-red-400 px-2 py-1 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Custom Inspection Prompt */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -619,7 +690,7 @@ function DetectErrorPage() {
                       )}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-lg font-bold text-white">Visual Defect Report</h2>
                         <span
                           className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
@@ -632,9 +703,24 @@ function DetectErrorPage() {
                         >
                           {activeReport.inspectionStatus}
                         </span>
+                        {activeReport.deepAnalysis && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                            Deep Analysis
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-gray-400 mt-0.5">
                         {activeReport.defectCount} defect(s) flagged | Engine: Gemini 3.8 Flash
+                        {activeReport.deepAnalysis && (
+                          <>
+                            {" · "}
+                            {activeReport.qaApproved ? "QA Approved" : "Unapproved (QA Failed)"}
+                            {" · "}
+                            Repairs: {activeReport.repairAttempts ?? 0}
+                            {activeReport.recheckOutcome ? ` (${activeReport.recheckOutcome})` : ""}
+                            {activeReport.imageId ? ` · ID: ${activeReport.imageId}` : ""}
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -655,6 +741,53 @@ function DetectErrorPage() {
                   <strong className="text-white block mb-1">Executive Summary:</strong>
                   {activeReport.summary}
                 </div>
+
+                {/* Method A (Gemini Baseline) vs Method B (DINOv2 + Hybrid) Comparison */}
+                {(activeReport.dinov2Comparison || activeReport.hybridResult) && (
+                  <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10 text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <strong className="text-white">Hybrid Research Breakdown</strong>
+                      <span className="text-[10px] font-mono text-gray-400">
+                        Agreement: {activeReport.hybridResult?.agreement || "N/A"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="p-2.5 rounded-lg bg-black/30 border border-white/5">
+                        <span className="text-[10px] text-gray-400 block">Method A (Gemini Baseline)</span>
+                        <span className="font-semibold text-white">
+                          {activeReport.geminiBaseline?.inspectionStatus || activeReport.inspectionStatus}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-black/30 border border-white/5">
+                        <span className="text-[10px] text-gray-400 block">
+                          DINOv2 Similarity ({activeReport.dinov2Comparison?.regionMode || "full_image"})
+                        </span>
+                        <span className="font-semibold text-white font-mono">
+                          {activeReport.dinov2Comparison?.available &&
+                          typeof activeReport.dinov2Comparison.similarityScore === "number"
+                            ? activeReport.dinov2Comparison.similarityScore.toFixed(4)
+                            : "Unavailable"}
+                        </span>
+                        {!activeReport.dinov2Comparison?.available && activeReport.dinov2Comparison?.reason && (
+                          <span className="text-[10px] text-amber-400 block mt-0.5 line-clamp-2">
+                            {activeReport.dinov2Comparison.reason}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-black/30 border border-white/5">
+                        <span className="text-[10px] text-gray-400 block">Method B (Hybrid Verdict)</span>
+                        <span className="font-semibold text-white">
+                          {activeReport.hybridResult?.status || "N/A"}
+                        </span>
+                      </div>
+                    </div>
+                    {activeReport.hybridResult?.reasons && activeReport.hybridResult.reasons.length > 0 && (
+                      <p className="text-[11px] text-gray-400 leading-relaxed">
+                        {activeReport.hybridResult.reasons.join(" ")}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Inspected media preview with defect location overlay */}
                 <div className="relative aspect-video rounded-2xl overflow-hidden bg-black/60 border border-white/10 group">
@@ -830,18 +963,25 @@ function DetectErrorPage() {
                       : "bg-white/[0.02] border-white/5 hover:bg-white/[0.06] text-gray-300"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                        rep.inspectionStatus === "PASS"
-                          ? "bg-emerald-500/20 text-emerald-400"
-                          : rep.inspectionStatus === "WARNING"
-                          ? "bg-amber-500/20 text-amber-400"
-                          : "bg-red-500/20 text-red-400"
-                      }`}
-                    >
-                      {rep.inspectionStatus}
-                    </span>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                          rep.inspectionStatus === "PASS"
+                            ? "bg-emerald-500/20 text-emerald-400"
+                            : rep.inspectionStatus === "WARNING"
+                            ? "bg-amber-500/20 text-amber-400"
+                            : "bg-red-500/20 text-red-400"
+                        }`}
+                      >
+                        {rep.inspectionStatus}
+                      </span>
+                      {rep.deepAnalysis && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/25">
+                          Deep QA
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[10px] text-gray-500">
                       {new Date(rep.createdAt).toLocaleDateString()}
                     </span>

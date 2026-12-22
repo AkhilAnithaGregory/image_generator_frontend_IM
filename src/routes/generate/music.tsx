@@ -8,6 +8,7 @@ import { useProjectStore } from "@/lib/store/useProjectStore";
 import * as api from "@/lib/api";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
+import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
 import { toast } from "sonner";
 import {
@@ -88,6 +89,12 @@ function MusicGenerationPage() {
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [deepAnalysis, setDeepAnalysis] = useState(false);
+  const [lastAudioQa, setLastAudioQa] = useState<{
+    qaApproved?: boolean;
+    repairAttempts?: number;
+    summary?: string;
+  } | null>(null);
   const [trackToDelete, setTrackToDelete] = useState<{ id: string; title: string } | null>(null);
 
   const navigate = useNavigate();
@@ -166,6 +173,7 @@ function MusicGenerationPage() {
         vocalOption,
         lyrics: vocalOption === "vocal" ? lyrics : undefined,
         projectId: rawProjectId,
+        deepAnalysis,
       });
 
       if (res.audioUrl) {
@@ -176,7 +184,25 @@ function MusicGenerationPage() {
           audioRef.current.play();
           setIsPlaying(true);
         }
-        toast.success("Lyria generated music track successfully!");
+        if (res.deepAnalysis) {
+          setLastAudioQa({
+            qaApproved: res.qaApproved,
+            repairAttempts: res.repairAttempts,
+            summary: res.audioQa?.summary,
+          });
+          if (res.qaApproved) {
+            toast.success(
+              res.repairAttempts > 0
+                ? `Music passed AI-assisted QA after ${res.repairAttempts} replacement(s)!`
+                : "Music passed AI-assisted QA!"
+            );
+          } else {
+            toast.warning("Music Deep Analysis flagged issues; output marked unapproved.");
+          }
+        } else {
+          setLastAudioQa(null);
+          toast.success("Lyria generated music track successfully!");
+        }
         refetchHistory();
         queryClient.invalidateQueries({ queryKey: ["project-assets", rawProjectId] });
       }
@@ -438,6 +464,13 @@ function MusicGenerationPage() {
                 ))}
               </div>
             </div>
+
+            <DeepAnalysisToggle
+              checked={deepAnalysis}
+              onChange={setDeepAnalysis}
+              accentColor="pink"
+              disabled={isGenerating}
+            />
           </div>
 
           <div className="p-4 border-t border-white/[0.06] bg-[#0c0f18]/80">
@@ -498,6 +531,19 @@ function MusicGenerationPage() {
               <div className="text-center space-y-1">
                 <h3 className="text-lg font-bold text-white">{activeTitle}</h3>
                 <p className="text-xs text-gray-400">Generated with {modelName}</p>
+                {lastAudioQa && (
+                  <span
+                    className={`inline-block mt-1 px-2.5 py-0.5 rounded-full font-mono text-[10px] border ${
+                      lastAudioQa.qaApproved
+                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        : "bg-red-500/15 text-red-300 border-red-500/30"
+                    }`}
+                    title={lastAudioQa.summary || ""}
+                  >
+                    {lastAudioQa.qaApproved ? "QA Passed" : "Unapproved (QA Failed)"}
+                    {lastAudioQa.repairAttempts ? ` · ${lastAudioQa.repairAttempts} repair(s)` : ""}
+                  </span>
+                )}
               </div>
 
               {/* Animated waveform visual bars */}
