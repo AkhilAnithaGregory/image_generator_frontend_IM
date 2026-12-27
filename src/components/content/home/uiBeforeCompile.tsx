@@ -101,7 +101,6 @@ export const UiBeforeCompile = () => {
 
   return (
     <DefaultLayout>
-      {/* Full screen loading overlay when generating */}
       {isGenerating && (
         <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
           <LoadingText isLoading={isGenerating} />
@@ -115,7 +114,6 @@ export const UiBeforeCompile = () => {
             "linear-gradient(180deg, #080b12 0%, #0c1018 50%, #080b12 100%)",
         }}
       >
-        {/* Branding */}
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center">
             <LuSparkles size={18} className="text-blue-400" />
@@ -141,7 +139,7 @@ export const UiBeforeCompile = () => {
           {/* Prompt + Upload Area */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-3 sm:gap-4 mb-4">
             {images?.length === 0 ? (
-              <div className="relative border border-dashed border-white/[0.12] rounded-xl h-24 sm:h-28 sm:w-28 sm:min-w-[112px] bg-white/[0.02] hover:bg-white/[0.05] transition-colors flex items-center justify-center cursor-pointer">
+              <div className="relative border border-dashed border-white/12 rounded-xl h-24 sm:h-28 sm:w-28 sm:min-w-28 bg-white/2 hover:bg-white/5 transition-colors flex items-center justify-center cursor-pointer">
                 <input
                   type="file"
                   multiple
@@ -158,7 +156,7 @@ export const UiBeforeCompile = () => {
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-4 sm:grid-cols-2 gap-2 sm:min-w-[112px]">
+              <div className="grid grid-cols-4 sm:grid-cols-2 gap-2 sm:min-w-28">
                 {images.map((img, i) => (
                   <div
                     key={i}
@@ -180,7 +178,7 @@ export const UiBeforeCompile = () => {
                   </div>
                 ))}
                 {images.length < 4 && (
-                  <div className="relative border border-dashed border-white/[0.1] rounded-lg w-full aspect-square sm:w-13 sm:h-13 bg-white/[0.02] flex items-center justify-center">
+                  <div className="relative border border-dashed border-white/10 rounded-lg w-full aspect-square sm:w-13 sm:h-13 bg-white/2 flex items-center justify-center">
                     <input
                       type="file"
                       multiple
