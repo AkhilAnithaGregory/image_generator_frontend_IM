@@ -17,7 +17,11 @@ import { useProjectStore } from "@/lib/store/useProjectStore";
 import ImageDialog from "@/components/content/imageDialog";
 import DefaultLayout from "@/lib/layouts/defaultLayout";
 import { Button } from "@/components/ui/button";
-import { LuGitBranch, LuMaximize2, LuArrowLeftRight, LuInfo, LuX, LuLayers } from "react-icons/lu";
+import { useQuery } from "@tanstack/react-query";
+import * as api from "@/lib/api";
+import { useAuthStore } from "@/lib/store/authStore";
+import { openBackendProject } from "@/lib/helper/openBackendProject";
+import { LuGitBranch, LuMaximize2, LuArrowLeftRight, LuInfo, LuX, LuLayers, LuVideo, LuMusic, LuAudioLines, LuShieldAlert } from "react-icons/lu";
 
 export const Route = createFileRoute("/version_tree/")({
   component: RouteComponent,
@@ -26,12 +30,17 @@ export const Route = createFileRoute("/version_tree/")({
 const nodeWidth = 180;
 const nodeHeight = 130;
 
-const CustomNode: React.FC<{ data: { img?: ImageItem } }> = ({ data }) => {
+const CustomNode: React.FC<{ data: { img?: ImageItem & { mediaType?: string } } }> = ({ data }) => {
+  const mediaType = data.img?.mediaType || "image";
   const isSegment =
     (data.img as any)?.subType === "segment-edit" ||
     data.img?.prompt?.toLowerCase().includes("segment");
 
   const getBorderColor = () => {
+    if (mediaType === "video") return "#8b5cf6";
+    if (mediaType === "music") return "#ec4899";
+    if (mediaType === "text-to-audio") return "#06b6d4";
+    if (mediaType === "detect-error") return "#f59e0b";
     if (isSegment) return "#a855f7"; // purple for segment edit
     if (!data.img?.parentId) return "rgba(255, 255, 255, 0.4)";
 
@@ -66,16 +75,40 @@ const CustomNode: React.FC<{ data: { img?: ImageItem } }> = ({ data }) => {
     >
       <Handle type="target" position={Position.Top} className="!bg-blue-400 !w-2 !h-2" />
 
-      {/* Segment Change HUD Badge */}
-      {isSegment && (
+      {/* Modality / Segment HUD Badge */}
+      {mediaType !== "image" ? (
+        <div className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md bg-black/80 text-[9px] font-bold text-white shadow-md flex items-center gap-1 border border-white/20 backdrop-blur-sm uppercase">
+          {mediaType === "video" && <LuVideo size={10} className="text-violet-400" />}
+          {mediaType === "music" && <LuMusic size={10} className="text-pink-400" />}
+          {mediaType === "text-to-audio" && <LuAudioLines size={10} className="text-cyan-400" />}
+          {mediaType === "detect-error" && <LuShieldAlert size={10} className="text-amber-400" />}
+          <span>{mediaType === "text-to-audio" ? "TTS" : mediaType}</span>
+        </div>
+      ) : isSegment ? (
         <div className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-md bg-purple-600/90 text-[9px] font-bold text-white shadow-md flex items-center gap-1 border border-purple-400/30 backdrop-blur-sm">
           <LuLayers size={10} />
           <span>SEGMENT</span>
         </div>
-      )}
+      ) : null}
 
       <div style={{ width: "100%", height: 86, overflow: "hidden", background: "#080b12" }}>
-        {data.img?.src ? (
+        {mediaType === "video" && data.img?.src ? (
+          <video
+            src={data.img.src}
+            muted
+            playsInline
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          />
+        ) : (mediaType === "music" || mediaType === "text-to-audio") ? (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-gray-300 bg-gradient-to-br from-slate-900 to-slate-950">
+            {mediaType === "music" ? (
+              <LuMusic size={24} className="text-pink-400" />
+            ) : (
+              <LuAudioLines size={24} className="text-cyan-400" />
+            )}
+            <span className="text-[10px] text-gray-400">Audio Asset</span>
+          </div>
+        ) : data.img?.src ? (
           <img
             src={data.img.src}
             alt="img"
@@ -87,7 +120,7 @@ const CustomNode: React.FC<{ data: { img?: ImageItem } }> = ({ data }) => {
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-600 text-xs">
-            No image
+            No preview
           </div>
         )}
       </div>
@@ -197,10 +230,98 @@ const buildGraph = (images: ImageItem[]): { nodes: Node[]; edges: Edge[] } => {
 
 function RouteComponent() {
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const { projects, currentProjectId } = useProjectStore();
+  const { projects, currentProjectId, backendProjectId, setCurrentProject, upsertProjectMeta } =
+    useProjectStore();
+  const { user, token } = useAuthStore();
+  const isLoggedIn = !!token && !!user;
 
-  const currentProject = projects.find((p) => p.id === currentProjectId);
-  const images = useMemo(() => currentProject?.images || [], [currentProject?.images]);
+  const { data: backendProjects = [] } = useQuery({
+    queryKey: ["projects"],
+    queryFn: api.getProjects,
+    enabled: isLoggedIn,
+  });
+
+  const [selectedTreeProjectId, setSelectedTreeProjectId] = useState<string>(() => {
+    return backendProjectId || currentProjectId?.replace("backend-", "") || "";
+  });
+
+  useEffect(() => {
+    if (!selectedTreeProjectId) {
+      const initial = backendProjectId || currentProjectId || backendProjects[0]?._id || projects[0]?.id || "";
+      if (initial) setSelectedTreeProjectId(initial);
+    }
+  }, [backendProjectId, currentProjectId, backendProjects, projects, selectedTreeProjectId]);
+
+  const activeBackendId = isLoggedIn
+    ? selectedTreeProjectId.replace("backend-", "")
+    : "";
+
+  const selectedBackendProj = backendProjects.find((p: any) => p._id === activeBackendId);
+
+  const { data: assetData } = useQuery({
+    queryKey: ["project-assets", activeBackendId],
+    queryFn: () => api.getProjectAssets(activeBackendId),
+    enabled: isLoggedIn && !!activeBackendId,
+  });
+
+  const currentProject = projects.find(
+    (p) => p.id === selectedTreeProjectId || p.id === `backend-${activeBackendId}` || p.id === currentProjectId
+  );
+
+  const images = useMemo(() => {
+    const localImages = currentProject?.images || [];
+    const tree = assetData?.tree;
+    if (!isLoggedIn || !tree) return localImages;
+
+    const allTreeAssets = [
+      ...(tree.imageGeneration?.generatedImages || []),
+      ...(tree.imageGeneration?.imageVersions || []),
+      ...(tree.imageGeneration?.segmentEdits || []),
+      ...(tree.videoGeneration?.generatedVideos || []),
+      ...(tree.musicGeneration?.generatedMusic || []),
+      ...(tree.textToAudio?.generatedAudio || []),
+      ...(tree.detectError?.inspectionReports || []),
+      ...(tree.detectError?.uploadedVideos || []),
+      ...(tree.detectError?.uploadedImages || []),
+    ].sort(
+      (a: any, b: any) =>
+        new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+    );
+
+    if (
+      allTreeAssets.length > 0 &&
+      (!selectedBackendProj?.type || selectedBackendProj.type !== "image" || localImages.length === 0)
+    ) {
+      return allTreeAssets.map((a: any, idx: number) => ({
+        id: a.id || a._id,
+        src: a.mediaUrl,
+        prompt: a.prompt || a.title || `${a.type} asset`,
+        parentId: a.parentAsset || (idx > 0 ? allTreeAssets[idx - 1].id || allTreeAssets[idx - 1]._id : null),
+        mediaType: a.type,
+        subType: a.subType,
+      }));
+    }
+
+    return localImages;
+  }, [currentProject?.images, assetData?.tree, isLoggedIn, selectedBackendProj?.type]);
+
+  const handleTreeProjectChange = async (id: string) => {
+    setSelectedTreeProjectId(id);
+    setSelectedNodeId(null);
+    if (isLoggedIn) {
+      const proj = backendProjects.find((p: any) => p._id === id);
+      if (proj) {
+        if (!proj.type || proj.type === "image") {
+          await openBackendProject(proj);
+        } else {
+          upsertProjectMeta({ id: `backend-${proj._id}`, name: proj.name, type: proj.type });
+          setCurrentProject(`backend-${proj._id}`);
+        }
+      }
+    } else {
+      setCurrentProject(id);
+    }
+  };
 
   const { selectedNodeId, setSelectedNodeId, setLastGeneratedImage } =
     useImageStore();
@@ -327,7 +448,25 @@ function RouteComponent() {
     <DefaultLayout>
       <div className="h-full w-full relative bg-[#080b12] overflow-hidden" onClick={() => setMenu(null)}>
         {/* Top Control Bar */}
-        <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
+        <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2">
+          <select
+            value={selectedTreeProjectId}
+            onChange={(e) => handleTreeProjectChange(e.target.value)}
+            className="h-9 bg-[#0f131d]/90 border border-white/[0.12] rounded-xl px-3 text-xs text-white outline-none hover:border-white/25 backdrop-blur-md shadow-lg cursor-pointer"
+          >
+            {isLoggedIn
+              ? backendProjects.map((p: any) => (
+                  <option key={p._id} value={p._id} className="bg-[#0f131d]">
+                    {p.name} ({p.type || "image"})
+                  </option>
+                ))
+              : projects.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-[#0f131d]">
+                    {p.name} ({p.type || "image"})
+                  </option>
+                ))}
+          </select>
+
           {selectedNodeId && (
             <Button
               onClick={() => setSelectedNodeId(null)}
@@ -479,11 +618,45 @@ function RouteComponent() {
           </div>
         )}
 
-        <ImageDialog
-          open={dialogOpen}
-          setOpen={setDialogOpen}
-          selectedImage={selectedImage}
-        />
+        {dialogOpen && selectedImage && (selectedImage as any).mediaType && (selectedImage as any).mediaType !== "image" ? (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setDialogOpen(false)}
+          >
+            <div
+              className="bg-[#0f131d] border border-white/10 rounded-2xl p-5 max-w-lg w-full space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-gray-300">
+                  {(selectedImage as any).mediaType} Preview
+                </span>
+                <button
+                  onClick={() => setDialogOpen(false)}
+                  className="text-gray-400 hover:text-white cursor-pointer"
+                >
+                  <LuX size={18} />
+                </button>
+              </div>
+              {(selectedImage as any).mediaType === "video" && selectedImage.src && (
+                <video src={selectedImage.src} controls autoPlay className="w-full rounded-xl bg-black max-h-80" />
+              )}
+              {((selectedImage as any).mediaType === "music" || (selectedImage as any).mediaType === "text-to-audio") && selectedImage.src && (
+                <audio src={selectedImage.src} controls autoPlay className="w-full" />
+              )}
+              {(selectedImage as any).mediaType === "detect-error" && selectedImage.src && (
+                <img src={selectedImage.src} alt="Inspected media" className="w-full rounded-xl max-h-80 object-contain" />
+              )}
+              <p className="text-xs text-gray-300">{selectedImage.prompt}</p>
+            </div>
+          </div>
+        ) : (
+          <ImageDialog
+            open={dialogOpen}
+            setOpen={setDialogOpen}
+            selectedImage={selectedImage}
+          />
+        )}
       </div>
     </DefaultLayout>
   );
