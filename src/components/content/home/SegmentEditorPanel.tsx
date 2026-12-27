@@ -23,6 +23,31 @@ interface SegmentEditorPanelProps {
   onImageEdited: (result: { imageUrl: string } | string) => void;
 }
 
+const SegmentCropPreview: React.FC<{
+  imageSrc: string;
+  box: { x: number; y: number; width: number; height: number };
+  alt: string;
+}> = ({ imageSrc, box, alt }) => {
+  const safeW = Math.max(box.width || 25, 10);
+  const safeH = Math.max(box.height || 25, 10);
+  const scaleX = 100 / safeW;
+  const scaleY = 100 / safeH;
+
+  return (
+    <div className="relative w-full h-24 rounded-lg overflow-hidden bg-[#080b12]">
+      <img
+        src={imageSrc}
+        alt={alt}
+        className="w-full h-full object-cover"
+        style={{
+          transformOrigin: `${box.x + safeW / 2}% ${box.y + safeH / 2}%`,
+          transform: `scale(${Math.min(Math.max(scaleX, scaleY, 1.2), 4)})`,
+        }}
+      />
+    </div>
+  );
+};
+
 export const SegmentEditorPanel: React.FC<SegmentEditorPanelProps> = ({
   currentImageSrc,
   projectId,
@@ -130,27 +155,35 @@ export const SegmentEditorPanel: React.FC<SegmentEditorPanelProps> = ({
           <label className="text-[10px] font-semibold tracking-wider text-gray-400 uppercase block">
             Select Detected Element ({segments.length})
           </label>
-          <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1 custom-scrollbar">
+          <div className="grid grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1 custom-scrollbar">
             {segments.map((seg) => {
               const isSelected = selectedSegment?.id === seg.id;
               return (
                 <button
                   key={seg.id}
                   type="button"
+                  title={`${seg.label} (${seg.category})`}
                   onClick={() => setSelectedSegment(seg)}
-                  className={`flex items-center justify-between p-2 rounded-xl text-left text-xs transition-all cursor-pointer border ${
+                  className={`relative rounded-xl overflow-hidden transition-all cursor-pointer border p-1 ${
                     isSelected
-                      ? "bg-indigo-500/20 border-indigo-500 text-white shadow-sm"
-                      : "bg-white/[0.03] border-white/5 text-gray-300 hover:bg-white/[0.08]"
+                      ? "bg-indigo-500/20 border-indigo-500 shadow-sm ring-1 ring-indigo-500/40"
+                      : "bg-white/3 border-white/10 hover:border-white/25"
                   }`}
                 >
-                  <div className="truncate">
-                    <span className="font-medium block truncate">{seg.label}</span>
-                    <span className="text-[9px] text-gray-400 block truncate">
-                      {seg.category}
+                  {currentImageSrc ? (
+                    <SegmentCropPreview
+                      imageSrc={currentImageSrc}
+                      box={seg.boundingBox}
+                      alt={seg.label}
+                    />
+                  ) : (
+                    <div className="w-full h-24 rounded-lg bg-white/5" />
+                  )}
+                  {isSelected && (
+                    <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow">
+                      <LuCheck className="w-3 h-3" />
                     </span>
-                  </div>
-                  {isSelected && <LuCheck className="w-3.5 h-3.5 text-indigo-400 shrink-0 ml-1" />}
+                  )}
                 </button>
               );
             })}
@@ -158,15 +191,17 @@ export const SegmentEditorPanel: React.FC<SegmentEditorPanelProps> = ({
 
           {selectedSegment && (
             <div className="space-y-2 pt-2 border-t border-white/5">
-              <div className="text-[11px] text-gray-300 flex items-center justify-between">
-                <span>
-                  Editing target: <strong className="text-white">{selectedSegment.label}</strong>
+              <div className="text-[11px] text-gray-300 flex flex-col gap-2 items-start">
+                <span className="truncate">
+                  Editing target
                 </span>
-                <span className="text-[10px] text-gray-400">
-                  {selectedSegment.description}
+                <span className="truncate">
+                  <strong className="text-white">{selectedSegment.label}</strong>
+                </span>
+                <span className="text-[10px] text-gray-400 truncate">
+                  {selectedSegment.category}
                 </span>
               </div>
-
               <div className="flex gap-1.5">
                 <input
                   type="text"

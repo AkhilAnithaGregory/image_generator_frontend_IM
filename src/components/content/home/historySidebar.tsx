@@ -12,11 +12,9 @@ import { useProjectStore } from "@/lib/store/useProjectStore";
 import { useImageStore } from "@/lib/store/useImageStore";
 import { getBranches, pullLatest } from "@/lib/api";
 import { useAuthStore } from "@/lib/store/authStore";
-import { LuPencil, LuChevronDown, LuChevronRight } from "react-icons/lu";
+import { LuPencil, LuChevronDown, LuChevronRight, LuScanLine } from "react-icons/lu";
 import { FiClock } from "react-icons/fi";
-import { LuScanLine } from "react-icons/lu";
 import { SegmentEditorPanel } from "./SegmentEditorPanel";
-import { DoubleQualityPanel } from "./DoubleQualityPanel";
 
 export const HistorySideBar = () => {
   const {
@@ -62,7 +60,7 @@ export const HistorySideBar = () => {
 
   // Foldable panel state
   const [isHistoryFolded, setIsHistoryFolded] = useState(false);
-  const [isSegmentFolded, setIsSegmentFolded] = useState(false);
+  const [isSegmentFolded, setIsSegmentFolded] = useState(true);
 
   const handleBranchChange = (nextBranchId: string) => {
     if (nextBranchId === currentBranchId) return;
@@ -148,8 +146,7 @@ export const HistorySideBar = () => {
   };
 
   return (
-    <div className="w-full lg:w-80 h-full border-l border-white/[0.08] bg-[#0c0f18]/90 backdrop-blur-xl flex flex-col shrink-0">
-      {/* ============ TOP PANEL: HISTORY ============ */}
+    <div className="w-full lg:w-80 h-full border-l border-white/8 bg-[#0c0f18]/90 backdrop-blur-xl flex flex-col shrink-0">
       <div
         className="flex flex-col shrink-0 transition-all duration-300"
         style={{
@@ -159,7 +156,7 @@ export const HistorySideBar = () => {
         }}
       >
         {/* History Header */}
-        <div className="px-5 py-3 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+        <div className="px-5 py-3 border-b border-white/6 flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={() => setIsHistoryFolded((v) => !v)}
@@ -183,7 +180,7 @@ export const HistorySideBar = () => {
             <select
               value={currentBranchId || ""}
               onChange={(e) => handleBranchChange(e.target.value)}
-              className="text-xs bg-white/[0.04] border border-white/[0.08] rounded-lg px-2 py-1 text-gray-300 outline-none hover:border-white/20 transition-colors cursor-pointer"
+              className="text-xs bg-white/4 border border-white/8 rounded-lg px-2 py-1 text-gray-300 outline-none hover:border-white/20 transition-colors cursor-pointer"
             >
               {branches.map((b: Record<string, string>) => (
                 <option key={b._id} value={b._id} className="bg-[#0f131d]">
@@ -221,10 +218,10 @@ export const HistorySideBar = () => {
                         }}
                         className={`group relative rounded-xl border transition-all duration-200 cursor-pointer overflow-hidden ${
                           isEditing
-                            ? "bg-amber-500/[0.08] border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)] ring-1 ring-amber-500/30"
+                            ? "bg-amber-500/8 border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)] ring-1 ring-amber-500/30"
                             : isSelected
                             ? "bg-blue-500/10 border-blue-500/40 shadow-[0_0_20px_rgba(59,130,246,0.15)]"
-                            : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05] hover:border-white/[0.12]"
+                            : "bg-white/2 border-white/6 hover:bg-white/5 hover:border-white/12"
                         }`}
                       >
                         {/* Thumbnail */}
@@ -236,7 +233,7 @@ export const HistorySideBar = () => {
                           />
 
                           {/* Hover overlay with Edit button */}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                          <div className="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200">
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -266,7 +263,7 @@ export const HistorySideBar = () => {
                           <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">
                             {img.prompt || "Untitled generation"}
                           </p>
-                          <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/[0.04]">
+                          <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/4">
                             <span className="text-[10px] text-gray-500 font-mono">
                               {(img as Record<string, unknown>).modelName ? String((img as Record<string, unknown>).modelName) : "Flash Image"}
                             </span>
@@ -286,19 +283,18 @@ export const HistorySideBar = () => {
       </div>
 
       {/* Divider */}
-      <div className="h-px bg-white/[0.08] shrink-0" />
+      <div className="h-px bg-white/8 shrink-0" />
 
-      {/* ============ BOTTOM PANEL: SEGMENT EDITOR ============ */}
+      {/* SEGMENT EDITOR */}
       <div
         className="flex flex-col shrink-0 transition-all duration-300"
         style={{
-          flex: isSegmentFolded ? "0 0 auto" : isHistoryFolded ? "1 1 0%" : "1 1 50%",
-          minHeight: isSegmentFolded ? 0 : 120,
+          flex: isSegmentFolded ? "0 0 auto" : isHistoryFolded ? "1 1 0%" : "1 1 60%",
+          minHeight: isSegmentFolded ? 0 : 280,
           overflow: "hidden",
         }}
       >
-        {/* Segment Header */}
-        <div className="px-5 py-3 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+        <div className="px-5 py-3 border-b border-white/6 flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={() => setIsSegmentFolded((v) => !v)}
@@ -316,7 +312,6 @@ export const HistorySideBar = () => {
           </button>
         </div>
 
-        {/* Segment Content */}
         {!isSegmentFolded && (
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 custom-scrollbar">
             <SegmentEditorPanel
@@ -324,19 +319,13 @@ export const HistorySideBar = () => {
               projectId={currentProjectId?.replace("backend-", "")}
               onImageEdited={handleSegmentEditResult}
             />
-            <DoubleQualityPanel
-              currentImageSrc={activeImageSrc}
-              activePrompt={selectedImage?.prompt || images[images.length - 1]?.prompt}
-              projectId={currentProjectId?.replace("backend-", "")}
-              onCorrectedImage={handleSegmentEditResult}
-            />
           </div>
         )}
       </div>
 
       {/* Unsaved indicator */}
       {hasUnsavedChanges && isLoggedIn && (
-        <div className="px-5 py-3 border-t border-white/[0.06] bg-amber-500/[0.03] shrink-0">
+        <div className="px-5 py-3 border-t border-white/6 bg-amber-500/3 shrink-0">
           <p className="text-[11px] text-amber-400 flex items-center gap-1.5 font-medium">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
             Unsaved changes
@@ -346,7 +335,7 @@ export const HistorySideBar = () => {
 
       {/* Switch branch unsaved dialog */}
       <Dialog open={showUnsavedDialog} onOpenChange={setShowUnsavedDialog}>
-        <DialogContent className="bg-[#0f131d] border border-white/[0.08] text-white max-w-sm rounded-2xl shadow-2xl">
+        <DialogContent className="bg-[#0f131d] border border-white/8 text-white max-w-sm rounded-2xl shadow-2xl">
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold">Unsaved Changes</DialogTitle>
           </DialogHeader>
@@ -367,7 +356,7 @@ export const HistorySideBar = () => {
             <Button
               variant="outline"
               onClick={discardAndSwitch}
-              className="text-xs border-white/[0.08] text-gray-300 hover:bg-red-500/10 hover:text-red-400"
+              className="text-xs border-white/8 text-gray-300 hover:bg-red-500/10 hover:text-red-400"
             >
               Discard &amp; Switch
             </Button>

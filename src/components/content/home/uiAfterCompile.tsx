@@ -6,12 +6,19 @@ import { HistorySideBar } from "@/components/content/home/historySidebar";
 import LoadingText from "@/components/ui/loadingText";
 import { FiDownload, FiMaximize2 } from "react-icons/fi";
 import Konva from "konva";
-import { LuPencil, LuEraser, LuSlidersHorizontal, LuImage, LuHistory } from "react-icons/lu";
+import { LuPencil, LuEraser, LuSlidersHorizontal, LuImage, LuHistory, LuShieldCheck, LuShieldAlert } from "react-icons/lu";
 import { IoClose } from "react-icons/io5";
 import { RiDeleteBinLine } from "react-icons/ri";
 import { useProjectStore } from "@/lib/store/useProjectStore";
 import { useImageStore } from "@/lib/store/useImageStore";
 import { CiImageOff } from "react-icons/ci";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { DoubleQualityPanel } from "@/components/content/home/DoubleQualityPanel";
 
 export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (img: any) => void }) => {
   const stageRef = useRef<Konva.Stage>(null);
@@ -25,18 +32,25 @@ export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (i
   const [lines, setLines] = useState<LineType[]>([]);
 
   const [showCommitDialog, setShowCommitDialog] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
 
   // Mobile active panel tab
   const [mobileTab, setMobileTab] = useState<"generator" | "canvas" | "history">("canvas");
 
-  const { projects, currentProjectId } = useProjectStore();
+  const { projects, currentProjectId, backendProjectId, addImageToProject, replaceImageInProject } =
+    useProjectStore();
   const currentProject = projects.find((p) => p.id === currentProjectId);
   const images = currentProject?.images || [];
 
   const latestImage = images[images.length - 1];
 
-  const { selectedNodeId, setSelectedNodeId, lastGeneratedImage, editingImageId } =
-    useImageStore();
+  const {
+    selectedNodeId,
+    setSelectedNodeId,
+    lastGeneratedImage,
+    setLastGeneratedImage,
+    editingImageId,
+  } = useImageStore();
 
   const getDrawingFile = async () => {
     if (!stageRef.current) return null;
@@ -90,6 +104,36 @@ export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (i
   }, [lastGeneratedImage, images]);
 
   const selectedImage = images.find((img) => img?.id === selectedNodeId);
+  const activeImage = selectedImage || latestImage;
+  const activeReport = (activeImage?.report as Record<string, any> | undefined) || null;
+  const hasReportWarning =
+    Boolean(activeImage?.qaStatus && activeImage.qaStatus !== "PASS") ||
+    Boolean(activeReport?.defectCount && Number(activeReport.defectCount) > 0);
+
+  const handleReportSaved = (verification: Record<string, any>) => {
+    if (!activeImage?.id) return;
+    replaceImageInProject(activeImage.id, {
+      ...activeImage,
+      report: verification,
+      qaStatus: verification.passed ? "PASS" : "DEFECT_DETECTED",
+    });
+  };
+  const handleCorrectedImage = (result: { imageUrl: string } | string) => {
+    const newUrl = typeof result === "string" ? result : result.imageUrl;
+    if (!newUrl) return;
+    const newId = `node-${Date.now()}`;
+    addImageToProject({
+      id: newId,
+      src: newUrl,
+      prompt: activeImage?.prompt || "Auto-corrected image",
+      parentId: activeImage?.id || null,
+      subType: "segment-edit",
+      generatedAt: Date.now(),
+    });
+    setSelectedNodeId(newId);
+    setLastGeneratedImage(newUrl);
+    setShowReportModal(false);
+  };
 
   const imageSrc =
     lastGeneratedImage || selectedImage?.src || latestImage?.src || "/1.png";
@@ -112,7 +156,7 @@ export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (i
   return (
     <div className="flex flex-col lg:flex-row w-full h-full relative overflow-hidden bg-[#080b12]">
       {/* Mobile Top Navigation Tabs */}
-      <div className="lg:hidden flex items-center justify-between px-3 py-2 border-b border-white/[0.08] bg-[#0c0f18]/90 backdrop-blur-md z-30 shrink-0">
+      <div className="lg:hidden flex items-center justify-between px-3 py-2 border-b border-white/8 bg-[#0c0f18]/90 backdrop-blur-md z-30 shrink-0">
         <div className="flex items-center gap-1 w-full justify-around">
           <button
             type="button"
@@ -185,10 +229,10 @@ export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (i
           }}
         />
 
-        <div className="relative w-full max-w-[800px] aspect-square group flex items-center justify-center">
+        <div className="relative w-full max-w-200 aspect-square group flex items-center justify-center">
           {/* Beautiful Generating overlay */}
           {isGenerating && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/85 backdrop-blur-md z-50 rounded-2xl border border-white/[0.08] shadow-2xl">
+            <div className="absolute inset-0 flex items-center justify-center bg-black/85 backdrop-blur-md z-50 rounded-2xl border border-white/8 shadow-2xl">
               <LoadingText isLoading={isGenerating} />
             </div>
           )}
@@ -305,21 +349,35 @@ export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (i
             )}
 
             {generatedImage && !isGenerating && (
-              <button
-                type="button"
-                onClick={() => setSpeedDialOpen((p) => !p)}
-                title="Mask drawing tools"
-                className="bg-white/90 text-black p-3 rounded-xl shadow-2xl hover:bg-white transition-colors cursor-pointer"
-              >
-                {selectedBrush}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSpeedDialOpen((p) => !p)}
+                  title="Mask drawing tools"
+                  className="bg-white/90 text-black p-3 rounded-xl shadow-2xl hover:bg-white transition-colors cursor-pointer"
+                >
+                  {selectedBrush}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowReportModal(true)}
+                  title="View quality inspection report & auto-correct"
+                  className={`p-3 rounded-xl shadow-2xl border transition-colors cursor-pointer ${
+                    hasReportWarning
+                      ? "bg-amber-500/90 hover:bg-amber-400 text-black border-amber-300/40"
+                      : "bg-[#0f131d]/90 hover:bg-[#161c2b] text-emerald-400 border-white/15"
+                  }`}
+                >
+                  {hasReportWarning ? <LuShieldAlert size={16} /> : <LuShieldCheck size={16} />}
+                </button>
+              </div>
             )}
           </div>
 
           {/* Empty state */}
           {!generatedImage && !isGenerating && (
             <div className="flex flex-col items-center justify-center h-full gap-4 text-gray-500 p-6 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-center text-gray-400">
+              <div className="w-16 h-16 rounded-2xl bg-white/3 border border-white/6 flex items-center justify-center text-gray-400">
                 <CiImageOff size={36} />
               </div>
               <div>
@@ -340,6 +398,33 @@ export const UiAfterCompile = ({ revertCurrentImage }: { revertCurrentImage?: (i
       >
         <HistorySideBar />
       </div>
+
+      {/* Quality Inspection Report & Auto-Correct Modal */}
+      <Dialog open={showReportModal} onOpenChange={setShowReportModal}>
+        <DialogContent className="bg-[#0f131d] border border-white/8 text-white max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold flex items-center gap-2">
+              {hasReportWarning ? (
+                <LuShieldAlert className="text-amber-400" size={18} />
+              ) : (
+                <LuShieldCheck className="text-emerald-400" size={18} />
+              )}
+              Quality Inspection Report
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <DoubleQualityPanel
+              currentImageSrc={imageSrc}
+              activePrompt={activeImage?.prompt || ""}
+              projectId={backendProjectId || currentProjectId?.replace("backend-", "")}
+              initialReport={activeReport}
+              onReportSaved={handleReportSaved}
+              onCorrectedImage={handleCorrectedImage}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

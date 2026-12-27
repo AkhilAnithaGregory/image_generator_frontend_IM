@@ -19,7 +19,6 @@ import { LuPencil, LuImagePlus, LuPlus, LuTrash2 } from "react-icons/lu";
 import { PiTreeStructure } from "react-icons/pi";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
-import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
@@ -68,6 +67,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     setHasUnsavedChanges,
     hasUnsavedChanges,
     resetLiveContext,
+    setIsFreshStart,
     currentBranchId,
     lastKnownVersion,
   } = useProjectStore();
@@ -88,12 +88,17 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     resetImageSelection,
   } = useImageStore();
 
-  const { data: backendProjects = [] } = useQuery({
+  const { data: allBackendProjects = [] } = useQuery({
     queryKey: ["projects"],
     queryFn: api.getProjects,
     enabled: isLoggedIn,
     staleTime: 5000,
   });
+
+  const backendProjects = useMemo(
+    () => allBackendProjects.filter((p: any) => !p.type || p.type === "image"),
+    [allBackendProjects]
+  );
 
   // Query to check if remote branch has newer version (for smart pull button)
   const { data: remoteBranchData } = useQuery({
@@ -145,7 +150,6 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     "DSLR, 85mm lens, shallow depth of field, soft natural lighting, sharp focus on subject",
   );
   const [aspectRatio, setAspectRatio] = useState("1:1");
-  const [deepAnalysis, setDeepAnalysis] = useState(false);
 
   // When entering edit mode, pre-fill the prompt from the editing image
   const editingImage = editingImageId
@@ -190,6 +194,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
   };
 
   const handleStartNewProject = () => {
+    setIsFreshStart(true);
     resetLiveContext();
     setCurrentProject(null);
     resetImageSelection();
@@ -201,7 +206,6 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
       if (img.preview) URL.revokeObjectURL(img.preview);
     });
     setImages([]);
-    navigate({ to: "/" });
   };
 
   const handleRevert = () => {
@@ -307,10 +311,12 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
     formData.append("modelName", modelName);
     formData.append("aspectRatio", aspectRatio);
     formData.append("style", style);
-    formData.append("deepAnalysis", String(deepAnalysis));
+    formData.append("deepAnalysis", "false");
     formData.append("clientImageId", clientImageId);
     if (backendProjectId) {
       formData.append("projectId", backendProjectId);
+    } else if (isLoggedIn) {
+      formData.append("createNewProject", "true");
     }
     // Always send previousImage when a canvas image exists — the backend uses it for
     // inpainting (with drawing), compositing reference subjects into the scene, or
@@ -349,24 +355,18 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
         repairAttempts: data.repairAttempts ?? 0,
         recheckOutcome: data.recheckOutcome || null,
         reportId: data.reportId || null,
+        report: data.report || null,
         assetId: data.assetId || null,
       };
 
-      if (data.deepAnalysis) {
-        if (data.qaApproved) {
-          toast.success(
-            data.repairAttempts > 0
-              ? `AI-assisted QA passed after ${data.repairAttempts} repair attempt(s)`
-              : "AI-assisted QA passed"
-          );
-        } else {
-          toast.warning(
-            "Deep Analysis did not pass QA after repair attempts; output marked unapproved."
-          );
-        }
+      if (data.report && data.qaStatus && data.qaStatus !== "PASS") {
+        toast.warning(
+          `Quality inspection flagged ${data.qaStatus}. Click the report icon next to the pencil tool to view details or auto-correct.`
+        );
       }
 
-      if (isLoggedIn && data.project && !backendProjectId && !currentProjectId) {
+      if (isLoggedIn && data.project && !backendProjectId) {
+        setIsFreshStart(false);
         await openBackendProject(data.project);
         setSelectedNodeId(data.imageId);
         setLastGeneratedImage(data.image);
@@ -435,7 +435,11 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
 
   const handleProjectSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const selectedId = e.target.value;
-    if (!selectedId) return;
+    if (!selectedId) {
+      handleStartNewProject();
+      return;
+    }
+    setIsFreshStart(false);
 
     if (isLoggedIn) {
       const selected = backendProjects.find((p: any) => p._id === selectedId);
@@ -450,14 +454,14 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
 
   return (
     <div
-      className="flex flex-col h-full border-r border-white/[0.06] select-none text-gray-200 w-full lg:w-[340px] shrink-0"
+      className="flex flex-col h-full border-r border-white/6 select-none text-gray-200 w-full lg:w-85 shrink-0"
       style={{
         background: "#080b12",
         fontFamily: "'Geist', system-ui, sans-serif",
       }}
     >
       {/* Top Header / Project Selector */}
-      <div className="px-5 pt-5 pb-3 border-b border-white/[0.06]">
+      <div className="px-5 pt-5 pb-3 border-b border-white/6">
         <div className="flex items-center justify-between mb-2">
           <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
             Project
@@ -485,10 +489,10 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
           id="project-select"
           value={isLoggedIn ? backendProjectId || "" : currentProjectId || ""}
           onChange={handleProjectSelect}
-          className="w-full p-2.5 bg-white/4 border border-white/[0.08] rounded-xl text-white text-sm outline-none focus:border-white/[0.15] transition-colors cursor-pointer"
+          className="w-full p-2.5 bg-white/4 border border-white/8 rounded-xl text-white text-sm outline-none focus:border-white/15 transition-colors cursor-pointer"
         >
           <option value="" className="bg-[#0f1219]">
-            Select Project
+            Select a project
           </option>
           {normalizedProjects.map((p: any) => (
             <option key={p.id} value={p.id} className="bg-[#0f1219]">
@@ -548,7 +552,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             }}
             placeholder="A cinematic cybernetic samurai in neo-tokyo..."
             rows={4}
-            className="w-full p-3 bg-white/4 border border-white/8 rounded-xl text-white text-sm placeholder:text-gray-600 outline-none focus:border-white/[0.15] resize-none transition-colors leading-relaxed"
+            className="w-full p-3 bg-white/4 border border-white/8 rounded-xl text-white text-sm placeholder:text-gray-600 outline-none focus:border-white/15 resize-none transition-colors leading-relaxed"
           />
         </div>
 
@@ -627,7 +631,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             id="aspect"
             value={aspectRatio}
             onChange={(e) => setAspectRatio(e.target.value)}
-            className="w-full p-2.5 bg-white/4 border border-white/[0.08] rounded-xl text-white text-sm outline-none focus:border-white/[0.15] transition-colors"
+            className="w-full p-2.5 bg-white/4 border border-white/8 rounded-xl text-white text-sm outline-none focus:border-white/15 transition-colors"
           >
             <option value="1:1" className="bg-[#0f1219]">
               1:1 Square
@@ -643,7 +647,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
       </div>
 
       {/* Bottom Actions */}
-      <div className="px-5 pb-5 pt-3 space-y-3 border-t border-white/[0.06]">
+      <div className="px-5 pb-5 pt-3 space-y-3 border-t border-white/6">
         {/* Uploaded image reference previews with delete button */}
         {images.length > 0 && (
           <div>
@@ -656,7 +660,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
               {images.map((img, i) => (
                 <div
                   key={i}
-                  className="relative group w-12 h-12 rounded-lg overflow-hidden border border-white/[0.1] bg-black shadow-sm"
+                  className="relative group w-12 h-12 rounded-lg overflow-hidden border border-white/10 bg-black shadow-sm"
                 >
                   <img
                     src={img.preview}
@@ -679,7 +683,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
 
         {/* Upload reference button */}
         <div className="relative">
-          <Button className="w-full bg-white/4 border border-white/[0.08] hover:bg-white/[0.06] text-gray-300 transition-colors rounded-xl py-2.5">
+          <Button className="w-full bg-white/4 border border-white/8 hover:bg-white/6 text-gray-300 transition-colors rounded-xl py-2.5">
             <LuImagePlus size={16} />
             <span className="ml-2">Upload Reference ({images.length}/4)</span>
           </Button>
@@ -691,14 +695,6 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             onChange={handleImageChange}
           />
         </div>
-
-        {/* Deep Analysis Switch */}
-        <DeepAnalysisToggle
-          checked={deepAnalysis}
-          onChange={setDeepAnalysis}
-          accentColor="blue"
-          disabled={isGenerating}
-        />
 
         {/* Main Generate / Update Button */}
         <Button
@@ -737,7 +733,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
           <Button
             type="button"
             onClick={() => setShowNewConfirm(true)}
-            className="bg-white/4 border border-white/[0.08] hover:bg-white/[0.08] text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center"
+            className="bg-white/4 border border-white/8 hover:bg-white/8 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center"
             title="Start new project"
           >
             <LuPlus size={14} />
@@ -748,7 +744,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
           <Button
             type="button"
             onClick={handleRevert}
-            className="bg-white/4 border border-white/[0.08] hover:bg-amber-500/10 hover:border-amber-500/20 hover:text-amber-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center"
+            className="bg-white/4 border border-white/8 hover:bg-amber-500/10 hover:border-amber-500/20 hover:text-amber-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center"
             title="Revert to previous version"
           >
             <GrRevert size={13} />
@@ -766,7 +762,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
               if (!currentProjectId) return;
               setShowDeleteConfirm(true);
             }}
-            className="bg-white/4 border border-white/[0.08] hover:bg-red-500/10 hover:border-red-500/20 hover:text-red-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center"
+            className="bg-white/4 border border-white/8 hover:bg-red-500/10 hover:border-red-500/20 hover:text-red-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center"
             title="Delete selected image"
           >
             <LuTrash2 size={14} />
@@ -781,7 +777,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
               type="button"
               onClick={handlePullLatest}
               disabled={isPulling || !currentBranchId || !hasRemoteChanges}
-              className="bg-white/4 border border-white/[0.08] hover:bg-blue-500/10 hover:border-blue-500/20 hover:text-blue-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center disabled:opacity-40"
+              className="bg-white/4 border border-white/8 hover:bg-blue-500/10 hover:border-blue-500/20 hover:text-blue-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center disabled:opacity-40"
               title={
                 hasRemoteChanges
                   ? "Pull latest version of the selected branch"
@@ -801,7 +797,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
               type="button"
               onClick={() => setShowCommitDialog(true)}
               disabled={!hasUnsavedChanges && !!backendProjectId}
-              className="bg-white/4 border border-white/[0.08] hover:bg-emerald-500/10 hover:border-emerald-500/20 hover:text-emerald-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center disabled:opacity-40"
+              className="bg-white/4 border border-white/8 hover:bg-emerald-500/10 hover:border-emerald-500/20 hover:text-emerald-400 text-gray-300 text-xs rounded-xl py-2.5 transition-colors flex items-center justify-center disabled:opacity-40"
               title={
                 hasUnsavedChanges || !backendProjectId
                   ? "Push changes to cloud branch"
@@ -826,7 +822,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
 
       {/* New Project Confirmation Dialog */}
       <AlertDialog open={showNewConfirm} onOpenChange={setShowNewConfirm}>
-        <AlertDialogContent className="bg-[#0f131d] border border-white/[0.08] text-white">
+        <AlertDialogContent className="bg-[#0f131d] border border-white/8 text-white">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-white">
               Start New Project?
@@ -837,7 +833,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="bg-white/4 border-white/[0.08] text-gray-300 hover:bg-white/[0.08] hover:text-white">
+            <AlertDialogCancel className="bg-white/4 border-white/8 text-gray-300 hover:bg-white/8 hover:text-white">
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
@@ -855,7 +851,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
 
       {/* Delete Image Confirmation Dialog */}
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <AlertDialogContent className="bg-[#0f131d] border border-white/[0.08] text-white">
+        <AlertDialogContent className="bg-[#0f131d] border border-white/8 text-white">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-white">
               Delete Image?
@@ -866,7 +862,7 @@ export const GeneratorSideBar: React.FC<GeneratorSideBarProps> = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="bg-white/4 border-white/[0.08] text-gray-300 hover:bg-white/[0.08] hover:text-white">
+            <AlertDialogCancel className="bg-white/4 border-white/8 text-gray-300 hover:bg-white/8 hover:text-white">
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
