@@ -9,6 +9,7 @@ import * as api from "@/lib/api";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
 import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
+import { QaRepairReportModal, type QaReportPayload } from "@/components/common/QaRepairReportModal";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
 import { toast } from "sonner";
 import {
@@ -21,6 +22,7 @@ import {
   LuVolumeX,
   LuLoader,
   LuAudioWaveform,
+  LuTrash2,
 } from "react-icons/lu";
 import { PiTreeStructure } from "react-icons/pi";
 
@@ -28,7 +30,7 @@ export const Route = createFileRoute("/generate/text-to-audio")({
   component: TextToAudioPage,
 });
 
-type BackendProjectOption = { _id: string; name: string; liveBranch?: string };
+type BackendProjectOption = { _id: string; name: string; type?: string; liveBranch?: string };
 
 const VOICES = [
   { name: "Puck", description: "Enthusiastic and clear tone" },
@@ -80,12 +82,8 @@ function TextToAudioPage() {
   const [isMuted, setIsMuted] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [deepAnalysis, setDeepAnalysis] = useState(false);
-  const [lastAudioQa, setLastAudioQa] = useState<{
-    qaApproved?: boolean;
-    repairAttempts?: number;
-    summary?: string;
-    similarity?: number;
-  } | null>(null);
+  const [lastAudioQa, setLastAudioQa] = useState<QaReportPayload | null>(null);
+  const [showQaModal, setShowQaModal] = useState(false);
   const navigate = useNavigate();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -96,16 +94,39 @@ function TextToAudioPage() {
 
   const rawProjectId = selectedTtsProjectId;
 
-  const { data: backendProjects = [] } = useQuery<BackendProjectOption[]>({
+  const { data: allBackendProjects = [] } = useQuery<BackendProjectOption[]>({
     queryKey: ["projects"],
     queryFn: api.getProjects,
     enabled: isLoggedIn,
   });
+  const backendProjects = allBackendProjects.filter((p) => p.type === "text-to-audio");
+
+  useEffect(() => {
+    if (!isLoggedIn || backendProjects.length === 0) return;
+    const isValid = backendProjects.some((p) => p._id === selectedTtsProjectId);
+    if (!selectedTtsProjectId || !isValid) {
+      const firstId = backendProjects[0]._id;
+      setSelectedTtsProjectId(firstId);
+      localStorage.setItem("tts_selected_project_id", firstId);
+    }
+  }, [isLoggedIn, backendProjects, selectedTtsProjectId]);
 
   const handleProjectChange = (projectId: string) => {
     setSelectedTtsProjectId(projectId);
-    localStorage.setItem("tts_selected_project_id", projectId);
+    if (projectId) {
+      localStorage.setItem("tts_selected_project_id", projectId);
+    } else {
+      localStorage.removeItem("tts_selected_project_id");
+    }
   };
+
+  const { data: ttsAssetsData, refetch: refetchTtsHistory } = useQuery({
+    queryKey: ["project-assets", rawProjectId],
+    queryFn: () => api.getProjectAssets(rawProjectId),
+    enabled: isLoggedIn && !!rawProjectId,
+  });
+
+  const speechHistory = ttsAssetsData?.tree?.textToAudio?.generatedAudio || [];
 
   useEffect(() => {
     if (!audioRef.current) {
@@ -159,10 +180,14 @@ function TextToAudioPage() {
         }
         if (res.deepAnalysis) {
           setLastAudioQa({
+            qaStatus: res.qaStatus,
             qaApproved: res.qaApproved,
             repairAttempts: res.repairAttempts,
+            recheckOutcome: res.recheckOutcome,
             summary: res.audioQa?.summary,
             similarity: res.audioQa?.transcriptComparison?.similarity,
+            repairHistory: res.repairHistory || [],
+            qaInspection: res.qaInspection || null,
           });
           if (res.qaApproved) {
             toast.success(
@@ -177,7 +202,13 @@ function TextToAudioPage() {
           setLastAudioQa(null);
           toast.success("Speech synthesized successfully!");
         }
-        queryClient.invalidateQueries({ queryKey: ["project-assets", rawProjectId] });
+        const targetProjectId = rawProjectId || res.project?._id || "";
+        if (!rawProjectId && res.project?._id) {
+          handleProjectChange(res.project._id);
+          queryClient.invalidateQueries({ queryKey: ["projects"] });
+        }
+        refetchTtsHistory();
+        queryClient.invalidateQueries({ queryKey: ["project-assets", targetProjectId] });
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to generate speech");
@@ -240,32 +271,14 @@ function TextToAudioPage() {
         {/* ================= LEFT PANEL: SETTINGS ================= */}
         <div className="w-full lg:w-[380px] border-r border-white/[0.06] flex flex-col h-full bg-[#080b12] shrink-0 select-none">
           <div className="px-5 pt-5 pb-3 border-b border-white/[0.06]">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
-                Project
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-gray-300">
+                Text to Speech
               </span>
-              <button
-                type="button"
-                onClick={() => navigate({ to: "/version_tree" })}
-                className="flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 rounded-md transition-colors cursor-pointer"
-              >
-                <PiTreeStructure className="w-3 h-3" />
-                <span>Asset Tree</span>
-              </button>
+              <span className="text-[10px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
+                Private Workspace
+              </span>
             </div>
-
-            <select
-              value={rawProjectId || ""}
-              onChange={(e) => void handleProjectChange(e.target.value)}
-              className="w-full p-2.5 bg-white/4 border border-white/[0.08] rounded-xl text-white text-sm outline-none focus:border-white/[0.15] cursor-pointer"
-            >
-              <option value="">{currentProjectName}</option>
-              {backendProjects.map((p: any) => (
-                <option key={p._id} value={p._id} className="bg-[#0f1219]">
-                  {p.name}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 custom-scrollbar">
@@ -447,19 +460,23 @@ function TextToAudioPage() {
                   <span className="px-2 py-0.5 rounded-full bg-white/5">{language}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white/5">{speed}x</span>
                   {lastAudioQa && (
-                    <span
-                      className={`px-2 py-0.5 rounded-full font-mono text-[10px] border ${
+                    <button
+                      type="button"
+                      onClick={() => setShowQaModal(true)}
+                      className={`px-2 py-0.5 rounded-full font-mono text-[10px] border cursor-pointer transition-opacity hover:opacity-90 ${
                         lastAudioQa.qaApproved
                           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                           : "bg-red-500/15 text-red-300 border-red-500/30"
                       }`}
-                      title={lastAudioQa.summary || ""}
+                      title="Click to view QA & repair report"
                     >
                       {lastAudioQa.qaApproved ? "QA Passed" : "Unapproved (QA Failed)"}
+                      {lastAudioQa.repairAttempts ? ` · ${lastAudioQa.repairAttempts} repair(s)` : ""}
                       {typeof lastAudioQa.similarity === "number"
                         ? ` · ${Math.round(lastAudioQa.similarity * 100)}% match`
                         : ""}
-                    </span>
+                      {" · View Report"}
+                    </button>
                   )}
                 </div>
               </div>
@@ -549,8 +566,92 @@ function TextToAudioPage() {
           )}
         </div>
 
-        {/* Unified Project Asset Tree */}
+        {/* ================= RIGHT PANEL: PRIVATE SPEECH HISTORY ================= */}
+        <div className="w-full lg:w-[290px] border-t lg:border-t-0 lg:border-l border-white/[0.06] flex flex-col h-full bg-[#080b12] shrink-0 select-none">
+          <div className="px-5 py-3.5 border-b border-white/[0.06] flex items-center justify-between">
+            <span className="text-xs font-semibold text-white uppercase tracking-[0.08em]">
+              Speech History ({speechHistory.length})
+            </span>
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 custom-scrollbar">
+            {speechHistory.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-32 text-center text-gray-500 p-4">
+                <LuMic size={20} className="mb-2 opacity-40 text-gray-400" />
+                <p className="text-xs font-medium text-gray-400">No Speech History</p>
+                <p className="text-[11px] text-gray-600 mt-1">
+                  Generated audio will appear here for playback or download.
+                </p>
+              </div>
+            ) : (
+              speechHistory.map((item: any) => {
+                const isSelected = activeAudioUrl === item.mediaUrl;
+                return (
+                  <div
+                    key={item.id || item._id}
+                    onClick={() => {
+                      setActiveAudioUrl(item.mediaUrl);
+                      if (item.prompt) setText(item.prompt);
+                      if (audioRef.current) {
+                        audioRef.current.src = item.mediaUrl;
+                        audioRef.current.play();
+                        setIsPlaying(true);
+                      }
+                    }}
+                    className={`p-3 rounded-xl border transition-all cursor-pointer space-y-2 ${
+                      isSelected
+                        ? "bg-amber-500/10 border-amber-500/40"
+                        : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]"
+                    }`}
+                  >
+                    <p className="text-xs text-gray-200 line-clamp-2">
+                      {item.prompt || item.title || "Synthesized Speech"}
+                    </p>
+                    <div className="flex items-center justify-between text-[10px] text-gray-500">
+                      <span>{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : "Saved"}</span>
+                      <div className="flex items-center gap-2.5">
+                        <a
+                          href={item.mediaUrl}
+                          download="synthesized-speech.wav"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-1 text-amber-400 hover:text-amber-300"
+                        >
+                          <LuDownload size={12} />
+                          <span>Download</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            try {
+                              await api.deleteProjectAsset(item.id || item._id);
+                              if (activeAudioUrl === item.mediaUrl) setActiveAudioUrl(null);
+                              toast.success("Speech deleted");
+                              refetchTtsHistory();
+                            } catch (err: any) {
+                              toast.error(err.message || "Failed to delete speech");
+                            }
+                          }}
+                          className="flex items-center gap-1 text-red-400 hover:text-red-300 cursor-pointer"
+                          title="Delete speech"
+                        >
+                          <LuTrash2 size={12} />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
       </div>
+      <QaRepairReportModal
+        open={showQaModal}
+        onOpenChange={setShowQaModal}
+        title="Speech Quality & Repair Report"
+        report={lastAudioQa}
+      />
     </DefaultLayout>
   );
 }

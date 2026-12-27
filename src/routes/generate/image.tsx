@@ -23,6 +23,7 @@ function ImageGenerationPage() {
   const {
     currentProjectId,
     projects,
+    isFreshStart,
     setCurrentProject,
     createDraftProjectWithId,
     updateProjectImages,
@@ -33,14 +34,18 @@ function ImageGenerationPage() {
   const isLoggedIn = !!token && !!user;
   const hasAutoLoadedRef = useRef(false);
 
-  const { data: backendProjects = [] } = useQuery({
+  const { data: allBackendProjects = [] } = useQuery({
     queryKey: ["projects"],
     queryFn: api.getProjects,
     enabled: isLoggedIn,
   });
 
+  const backendProjects = allBackendProjects.filter(
+    (p: { type?: string }) => !p.type || p.type === "image"
+  );
+
   useEffect(() => {
-    if (hasAutoLoadedRef.current) return;
+    if (hasAutoLoadedRef.current || isFreshStart) return;
 
     if (isLoggedIn && backendProjects.length >= 1 && !currentProjectId) {
       hasAutoLoadedRef.current = true;
@@ -59,6 +64,7 @@ function ImageGenerationPage() {
     }
   }, [
     isLoggedIn,
+    isFreshStart,
     backendProjects,
     projects,
     currentProjectId,
@@ -68,7 +74,7 @@ function ImageGenerationPage() {
     setBackendProject,
   ]);
 
-  if (!currentProjectId) {
+  if (!currentProjectId && !isFreshStart) {
     return <UiBeforeCompile />;
   }
 

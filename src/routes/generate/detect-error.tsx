@@ -7,6 +7,7 @@ import { useAuthStore } from "@/lib/store/authStore";
 import { useProjectStore } from "@/lib/store/useProjectStore";
 import * as api from "@/lib/api";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
+import { ProjectSyncBar } from "@/components/common/ProjectSyncBar";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
 import { toast } from "sonner";
 import {
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/generate/detect-error")({
   component: DetectErrorPage,
 });
 
-type BackendProjectOption = { _id: string; name: string; liveBranch?: string };
+type BackendProjectOption = { _id: string; name: string; type?: string; liveBranch?: string };
 
 interface DefectItem {
   category: string;
@@ -142,37 +143,32 @@ function DefectCrop({
         )}
       </figcaption>
 
-      <div
-        className="relative overflow-hidden rounded-xl border-2 border-red-500/60 bg-black/60 shadow-lg"
-        style={{
-          width: 240,
-          height: 160,
-        }}
-      >
+      <div className="relative inline-block rounded-xl overflow-hidden border-2 border-red-500/60 bg-black/60 shadow-lg">
         {mediaType === "video" ? (
           <video
             src={mediaUrl}
             muted
             playsInline
-            className="w-full h-full object-cover"
-            style={{
-              objectPosition: `${leftPct}% ${topPct}%`,
-            }}
+            className="block max-w-[240px] max-h-[180px] w-auto h-auto object-contain"
           />
         ) : (
-          <div className="relative w-full h-full overflow-hidden">
+          <div className="relative inline-block">
             <img
               src={mediaUrl}
               alt="Defect area"
-              className="absolute max-w-none"
-              style={{
-                width: `${Math.max(200, (100 / widthPct) * 100)}%`,
-                height: `${Math.max(200, (100 / heightPct) * 100)}%`,
-                left: `-${(leftPct / 100) * Math.max(200, (100 / widthPct) * 100)}%`,
-                top: `-${(topPct / 100) * Math.max(200, (100 / heightPct) * 100)}%`,
-              }}
+              className="block max-w-[240px] max-h-[200px] w-auto h-auto"
             />
-            <div className="absolute inset-0 border-2 border-dashed border-red-500/80 pointer-events-none rounded-lg" />
+            {isPercent && (
+              <div
+                className="absolute border-2 border-dashed border-red-500 bg-red-500/20 pointer-events-none rounded"
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${widthPct}%`,
+                  height: `${heightPct}%`,
+                }}
+              />
+            )}
           </div>
         )}
       </div>
@@ -215,25 +211,54 @@ function DetectErrorPage() {
   const [selectedInspectProjectId, setSelectedInspectProjectId] = useState<string>(() => {
     return localStorage.getItem("detect_error_selected_project_id") || "";
   });
+  const [isFreshStart, setIsFreshStart] = useState(false);
 
   const rawProjectId = selectedInspectProjectId;
 
-  const { data: backendProjects = [] } = useQuery<BackendProjectOption[]>({
+  const { data: allBackendProjects = [] } = useQuery<BackendProjectOption[]>({
     queryKey: ["projects"],
     queryFn: api.getProjects,
     enabled: isLoggedIn,
   });
+  const backendProjects = allBackendProjects.filter((p) => p.type === "detect-error");
+
+  useEffect(() => {
+    if (!isLoggedIn || isFreshStart || backendProjects.length === 0) return;
+    const isValid = backendProjects.some((p) => p._id === selectedInspectProjectId);
+    if (!selectedInspectProjectId || !isValid) {
+      const firstId = backendProjects[0]._id;
+      setSelectedInspectProjectId(firstId);
+      localStorage.setItem("detect_error_selected_project_id", firstId);
+    }
+  }, [isLoggedIn, isFreshStart, backendProjects, selectedInspectProjectId]);
 
   const { data: reportsData, refetch: refetchReports } = useQuery({
     queryKey: ["inspection-reports", rawProjectId],
     queryFn: () => api.getInspectionReports(rawProjectId),
+    enabled: !!rawProjectId,
   });
 
-  const reports: DefectReportData[] = reportsData?.reports || [];
+  const reports: DefectReportData[] = rawProjectId ? reportsData?.reports || [] : [];
 
   const handleProjectChange = (projectId: string) => {
+    setIsFreshStart(false);
     setSelectedInspectProjectId(projectId);
-    localStorage.setItem("detect_error_selected_project_id", projectId);
+    if (projectId) {
+      localStorage.setItem("detect_error_selected_project_id", projectId);
+    } else {
+      localStorage.removeItem("detect_error_selected_project_id");
+    }
+  };
+
+  const handleNewProject = () => {
+    setIsFreshStart(true);
+    setSelectedInspectProjectId("");
+    localStorage.removeItem("detect_error_selected_project_id");
+    setActiveReport(null);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setReferenceFile(null);
+    setReferencePreviewUrl(null);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -348,12 +373,21 @@ function DetectErrorPage() {
       if (res.report) {
         setActiveReport(res.report);
         if (res.report.inspectionStatus === "PASS") {
-          toast.success("Inspection PASSED with zero critical defects!");
+          toast.success("Inspection passed: no defects detected.");
+        } else if (res.report.inspectionStatus === "WARNING") {
+          toast.warning("Inspection finished: potential warning(s) found.");
         } else {
-          toast.warning(`Inspection complete: ${res.report.inspectionStatus}`);
+          toast.warning(
+            `Inspection finished: ${res.report.defectCount || 0} defect(s) detected.`
+          );
+        }
+        const targetProjectId = rawProjectId || res.project?._id || "";
+        if (!rawProjectId && res.project?._id) {
+          handleProjectChange(res.project._id);
+          queryClient.invalidateQueries({ queryKey: ["projects"] });
         }
         refetchReports();
-        queryClient.invalidateQueries({ queryKey: ["project-assets", rawProjectId] });
+        queryClient.invalidateQueries({ queryKey: ["project-assets", targetProjectId] });
       }
     } catch (err: any) {
       toast.error(err.message || "Defect analysis failed");
@@ -389,11 +423,17 @@ function DetectErrorPage() {
       <style>{`
         @page { margin: 14mm; }
         @media print {
+          html, body, #root, #root > div {
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            background: #fff !important;
+          }
           body * { visibility: hidden !important; }
+          .print-hide { display: none !important; }
           .inspection-print, .inspection-print * { visibility: visible !important; }
           .inspection-print {
-            position: absolute !important;
-            inset: 0 !important;
+            position: static !important;
             width: 100% !important;
             height: auto !important;
             overflow: visible !important;
@@ -401,9 +441,8 @@ function DetectErrorPage() {
             background: #fff !important;
             color: #111 !important;
           }
-          .inspection-print .print-hide { display: none !important; }
           .inspection-print .report-card {
-            break-inside: avoid;
+            break-inside: auto;
             margin: 0 0 12px !important;
             padding: 16px !important;
             color: #111 !important;
@@ -425,20 +464,24 @@ function DetectErrorPage() {
       <div className="flex flex-col lg:flex-row w-full h-full relative overflow-hidden bg-[#080b12] text-gray-200">
         {/* ================= LEFT PANEL: INSPECTION INPUT ================= */}
         <div className="print-hide w-full lg:w-[360px] border-r border-white/[0.06] flex flex-col h-full bg-[#080b12] shrink-0 select-none">
-          <div className="px-5 pt-5 pb-3 border-b border-white/[0.06]">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
-                Project
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate({ to: "/version_tree" })}
-                className="flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-md transition-colors cursor-pointer"
-              >
-                <PiTreeStructure className="w-3 h-3" />
-                <span>Asset Tree</span>
-              </button>
-              {rawProjectId && (
+          <ProjectSyncBar
+            selectedProjectId={rawProjectId}
+            projects={backendProjects}
+            onSelectProject={handleProjectChange}
+            onNewProject={handleNewProject}
+            onOpenAssetTree={() => navigate({ to: "/version_tree" })}
+            accentClass="text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/20"
+            getSnapshotState={() => ({
+              reports,
+              activeReport,
+              prompt,
+            })}
+            onPulledState={(state) => {
+              if (state.activeReport) setActiveReport(state.activeReport as DefectReportData);
+              refetchReports();
+            }}
+            extraAction={
+              rawProjectId ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -447,26 +490,13 @@ function DetectErrorPage() {
                       params: { projectId: rawProjectId },
                     })
                   }
-                  className="text-[10px] text-gray-400 hover:text-white"
+                  className="text-[10px] text-gray-400 hover:text-white cursor-pointer"
                 >
-                  Branches &amp; share
+                  Branches
                 </button>
-              )}
-            </div>
-
-            <select
-              value={rawProjectId || ""}
-              onChange={(e) => void handleProjectChange(e.target.value)}
-              className="w-full p-2.5 bg-white/4 border border-white/[0.08] rounded-xl text-white text-sm outline-none focus:border-white/[0.15] cursor-pointer"
-            >
-              <option value="">{currentProjectName}</option>
-              {backendProjects.map((p: any) => (
-                <option key={p._id} value={p._id} className="bg-[#0f1219]">
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+              ) : null
+            }
+          />
 
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 custom-scrollbar">
             {/* Media Source Buttons */}
@@ -789,61 +819,63 @@ function DetectErrorPage() {
                   </div>
                 )}
 
-                {/* Inspected media preview with defect location overlay */}
-                <div className="relative aspect-video rounded-2xl overflow-hidden bg-black/60 border border-white/10 group">
-                  {activeReport.mediaType === "video" ? (
-                    <video src={activeReport.mediaUrl} controls className="w-full h-full object-contain" />
-                  ) : (
-                    <img src={activeReport.mediaUrl} alt="Inspection" className="w-full h-full object-contain" />
-                  )}
+                {/* Inspected media preview with tight image-aligned defect location overlay */}
+                <div className="flex items-center justify-center rounded-2xl overflow-hidden bg-black/60 border border-white/10 p-2">
+                  <div className="relative inline-block max-w-full">
+                    {activeReport.mediaType === "video" ? (
+                      <video src={activeReport.mediaUrl} controls className="block max-w-full max-h-[420px] w-auto h-auto rounded-lg" />
+                    ) : (
+                      <img src={activeReport.mediaUrl} alt="Inspection" className="block max-w-full max-h-[420px] w-auto h-auto rounded-lg" />
+                    )}
 
-                  {/* Visual Bounding Box Highlights Over Inspected Defect Locations */}
-                  {activeReport.defects && activeReport.defects.length > 0 && (
-                    <div className="absolute inset-0 pointer-events-none">
-                      {activeReport.defects.map((def, idx) => {
-                        if (!def.boundingBox) return null;
-                        const isPercent =
-                          activeReport.metadata?.boundingBoxFormat === "percent" ||
-                          (def.boundingBox.x <= 100 && def.boundingBox.width <= 100);
-                        const left = isPercent ? `${def.boundingBox.x}%` : `${def.boundingBox.x}px`;
-                        const top = isPercent ? `${def.boundingBox.y}%` : `${def.boundingBox.y}px`;
-                        const width = isPercent ? `${def.boundingBox.width}%` : `${def.boundingBox.width}px`;
-                        const height = isPercent ? `${def.boundingBox.height}%` : `${def.boundingBox.height}px`;
+                    {/* Visual Bounding Box Highlights Over Inspected Defect Locations */}
+                    {activeReport.defects && activeReport.defects.length > 0 && (
+                      <div className="absolute inset-0 pointer-events-none">
+                        {activeReport.defects.map((def, idx) => {
+                          if (!def.boundingBox) return null;
+                          const isPercent =
+                            activeReport.metadata?.boundingBoxFormat === "percent" ||
+                            (def.boundingBox.x <= 100 && def.boundingBox.width <= 100);
+                          const left = isPercent ? `${def.boundingBox.x}%` : `${def.boundingBox.x}px`;
+                          const top = isPercent ? `${def.boundingBox.y}%` : `${def.boundingBox.y}px`;
+                          const width = isPercent ? `${def.boundingBox.width}%` : `${def.boundingBox.width}px`;
+                          const height = isPercent ? `${def.boundingBox.height}%` : `${def.boundingBox.height}px`;
 
-                        const color =
-                          def.severity === "critical"
-                            ? "#ef4444"
-                            : def.severity === "high"
-                            ? "#f97316"
-                            : def.severity === "medium"
-                            ? "#f59e0b"
-                            : "#3b82f6";
+                          const color =
+                            def.severity === "critical"
+                              ? "#ef4444"
+                              : def.severity === "high"
+                              ? "#f97316"
+                              : def.severity === "medium"
+                              ? "#f59e0b"
+                              : "#3b82f6";
 
-                        return (
-                          <div
-                            key={idx}
-                            className="absolute transition-all"
-                            style={{
-                              left,
-                              top,
-                              width,
-                              height,
-                              border: `2px solid ${color}`,
-                              backgroundColor: `${color}25`,
-                              borderRadius: 4,
-                            }}
-                          >
-                            <span
-                              className="absolute -top-5 left-0 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase rounded shadow-md whitespace-nowrap"
-                              style={{ backgroundColor: color }}
+                          return (
+                            <div
+                              key={idx}
+                              className="absolute transition-all"
+                              style={{
+                                left,
+                                top,
+                                width,
+                                height,
+                                border: `2px solid ${color}`,
+                                backgroundColor: `${color}25`,
+                                borderRadius: 4,
+                              }}
                             >
-                              #{idx + 1} {def.category.replace(/_/g, " ")}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                              <span
+                                className="absolute -top-5 left-0 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase rounded shadow-md whitespace-nowrap"
+                                style={{ backgroundColor: color }}
+                              >
+                                #{idx + 1} {def.category.replace(/_/g, " ")}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -936,7 +968,7 @@ function DetectErrorPage() {
         </div>
 
         {/* ================= RIGHT PANEL: SAVED REPORTS HISTORY ================= */}
-        <div className="w-full lg:w-80 h-full border-l border-white/[0.08] bg-[#0c0f18]/90 flex flex-col shrink-0">
+        <div className="print-hide w-full lg:w-80 h-full border-l border-white/[0.08] bg-[#0c0f18]/90 flex flex-col shrink-0">
           <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <LuHistory className="text-emerald-400" size={15} />

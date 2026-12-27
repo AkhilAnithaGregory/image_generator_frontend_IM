@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DefaultLayout from "@/lib/layouts/defaultLayout";
@@ -9,6 +9,8 @@ import * as api from "@/lib/api";
 import { ModelSelector } from "@/components/common/ModelSelector";
 import { PromptEnhancer } from "@/components/common/PromptEnhancer";
 import { DeepAnalysisToggle } from "@/components/common/DeepAnalysisToggle";
+import { ProjectSyncBar } from "@/components/common/ProjectSyncBar";
+import { QaRepairReportModal, type QaReportPayload } from "@/components/common/QaRepairReportModal";
 import { openBackendProject } from "@/lib/helper/openBackendProject";
 import { toast } from "sonner";
 import {
@@ -41,7 +43,7 @@ export const Route = createFileRoute("/generate/video")({
   component: VideoGenerationPage,
 });
 
-type BackendProjectOption = { _id: string; name: string; liveBranch?: string };
+type BackendProjectOption = { _id: string; name: string; type?: string; liveBranch?: string };
 
 function VideoGenerationPage() {
   useInitAuth();
@@ -67,12 +69,8 @@ function VideoGenerationPage() {
   const [progress, setProgress] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [deepAnalysis, setDeepAnalysis] = useState(false);
-  const [lastQaInfo, setLastQaInfo] = useState<{
-    qaStatus?: string;
-    qaApproved?: boolean;
-    repairAttempts?: number;
-    qaSummary?: string;
-  } | null>(null);
+  const [lastQaInfo, setLastQaInfo] = useState<QaReportPayload | null>(null);
+  const [showQaModal, setShowQaModal] = useState(false);
   const [videoToDelete, setVideoToDelete] = useState<{ id: string; title: string } | null>(null);
 
   const navigate = useNavigate();
@@ -82,15 +80,27 @@ function VideoGenerationPage() {
   const [selectedVideoProjectId, setSelectedVideoProjectId] = useState<string>(() => {
     return localStorage.getItem("video_selected_project_id") || "";
   });
+  const [isFreshStart, setIsFreshStart] = useState(false);
 
   const rawProjectId = selectedVideoProjectId;
 
   // Fetch project list
-  const { data: backendProjects = [] } = useQuery<BackendProjectOption[]>({
+  const { data: allBackendProjects = [] } = useQuery<BackendProjectOption[]>({
     queryKey: ["projects"],
     queryFn: api.getProjects,
     enabled: isLoggedIn,
   });
+  const backendProjects = allBackendProjects.filter((p) => p.type === "video");
+
+  useEffect(() => {
+    if (!isLoggedIn || isFreshStart || backendProjects.length === 0) return;
+    const isValid = backendProjects.some((p) => p._id === selectedVideoProjectId);
+    if (!selectedVideoProjectId || !isValid) {
+      const firstId = backendProjects[0]._id;
+      setSelectedVideoProjectId(firstId);
+      localStorage.setItem("video_selected_project_id", firstId);
+    }
+  }, [isLoggedIn, isFreshStart, backendProjects, selectedVideoProjectId]);
 
   // Query branches for this project to show in History sidebar
   const { data: branches = [] } = useQuery({
@@ -105,13 +115,28 @@ function VideoGenerationPage() {
   const { data: historyData, refetch: refetchHistory } = useQuery({
     queryKey: ["video-history", rawProjectId],
     queryFn: () => api.getVideoHistory(rawProjectId),
+    enabled: !!rawProjectId,
   });
 
-  const videos = historyData?.videos || [];
+  const videos = rawProjectId ? historyData?.videos || [] : [];
 
   const handleProjectChange = (projectId: string) => {
+    setIsFreshStart(false);
     setSelectedVideoProjectId(projectId);
-    localStorage.setItem("video_selected_project_id", projectId);
+    if (projectId) {
+      localStorage.setItem("video_selected_project_id", projectId);
+    } else {
+      localStorage.removeItem("video_selected_project_id");
+    }
+  };
+
+  const handleNewProject = () => {
+    setIsFreshStart(true);
+    setSelectedVideoProjectId("");
+    localStorage.removeItem("video_selected_project_id");
+    setActiveVideoUrl(null);
+    setLastQaInfo(null);
+    setPrompt("");
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -154,7 +179,10 @@ function VideoGenerationPage() {
             qaStatus: res.qaStatus,
             qaApproved: res.qaApproved,
             repairAttempts: res.repairAttempts,
-            qaSummary: res.qaSummary,
+            recheckOutcome: res.recheckOutcome,
+            summary: res.qaSummary,
+            repairHistory: res.repairHistory || [],
+            qaInspection: res.qaInspection || null,
           });
           if (res.qaApproved) {
             toast.success(
@@ -169,8 +197,13 @@ function VideoGenerationPage() {
           setLastQaInfo(null);
           toast.success("Video generated successfully!");
         }
+        const targetProjectId = rawProjectId || res.project?._id || "";
+        if (!rawProjectId && res.project?._id) {
+          handleProjectChange(res.project._id);
+          queryClient.invalidateQueries({ queryKey: ["projects"] });
+        }
         refetchHistory();
-        queryClient.invalidateQueries({ queryKey: ["project-assets", rawProjectId] });
+        queryClient.invalidateQueries({ queryKey: ["project-assets", targetProjectId] });
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to generate video");
@@ -240,34 +273,24 @@ function VideoGenerationPage() {
         {/* ================= LEFT PANEL: SETTINGS ================= */}
         <div className="w-full lg:w-[340px] border-r border-white/[0.06] flex flex-col h-full bg-[#080b12] shrink-0 select-none">
           {/* Header */}
-          <div className="px-5 pt-5 pb-3 border-b border-white/[0.06]">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500">
-                Project
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate({ to: "/version_tree" })}
-                className="flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 rounded-md transition-colors cursor-pointer"
-              >
-                <PiTreeStructure className="w-3 h-3" />
-                <span>Asset Tree</span>
-              </button>
-            </div>
-
-            <select
-              value={rawProjectId || ""}
-              onChange={(e) => void handleProjectChange(e.target.value)}
-              className="w-full p-2.5 bg-white/4 border border-white/[0.08] rounded-xl text-white text-sm outline-none focus:border-white/[0.15] cursor-pointer"
-            >
-              <option value="">{currentProjectName}</option>
-              {backendProjects.map((p: any) => (
-                <option key={p._id} value={p._id} className="bg-[#0f1219]">
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ProjectSyncBar
+            selectedProjectId={rawProjectId}
+            projects={backendProjects}
+            onSelectProject={handleProjectChange}
+            onNewProject={handleNewProject}
+            onOpenAssetTree={() => navigate({ to: "/version_tree" })}
+            accentClass="text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 border-purple-500/20"
+            getSnapshotState={() => ({
+              videos,
+              activeVideoUrl,
+              prompt,
+            })}
+            onPulledState={(state) => {
+              if (typeof state.activeVideoUrl === "string") setActiveVideoUrl(state.activeVideoUrl);
+              if (typeof state.prompt === "string") setPrompt(state.prompt);
+              refetchHistory();
+            }}
+          />
 
           {/* Settings Form */}
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 custom-scrollbar">
@@ -544,17 +567,20 @@ function VideoGenerationPage() {
                     Model: <strong className="text-gray-200">{modelName}</strong> ({aspectRatio})
                   </span>
                   {lastQaInfo && (
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono border ${
+                    <button
+                      type="button"
+                      onClick={() => setShowQaModal(true)}
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-mono border cursor-pointer transition-opacity hover:opacity-90 ${
                         lastQaInfo.qaApproved
                           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                           : "bg-red-500/15 text-red-300 border-red-500/30"
                       }`}
-                      title={lastQaInfo.qaSummary || ""}
+                      title="Click to view QA & repair report"
                     >
                       {lastQaInfo.qaApproved ? "QA Passed" : "Unapproved (QA Failed)"}
                       {lastQaInfo.repairAttempts ? ` · ${lastQaInfo.repairAttempts} repair(s)` : ""}
-                    </span>
+                      {" · View Report"}
+                    </button>
                   )}
                 </div>
                 <a
@@ -678,6 +704,12 @@ function VideoGenerationPage() {
           </AlertDialog>
         )}
       </div>
+      <QaRepairReportModal
+        open={showQaModal}
+        onOpenChange={setShowQaModal}
+        title="Video Quality & Repair Report"
+        report={lastQaInfo}
+      />
     </DefaultLayout>
   );
 }
