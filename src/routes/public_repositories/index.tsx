@@ -1,14 +1,52 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getPublicProject, forkProject } from "@/lib/api";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import DefaultLayout from "@/lib/layouts/defaultLayout";
-import * as Table from "@/components/ui/table";
 import * as Dialog from "@/components/ui/dialog";
 import { FaCodeFork } from "react-icons/fa6";
 import type { projectType } from "@/lib/types/projectTypes";
 import { useAuthStore } from "@/lib/store/authStore";
+import { toast } from "sonner";
+import {
+  LuGlobe,
+  LuSearch,
+  LuClock,
+  LuImage,
+  LuVideo,
+  LuMusic,
+  LuMic,
+  LuShieldAlert,
+} from "react-icons/lu";
+
+const TYPE_META: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+  image: {
+    label: "Image",
+    color: "text-blue-300 bg-blue-500/10 border-blue-500/25",
+    icon: <LuImage size={12} />,
+  },
+  video: {
+    label: "Video",
+    color: "text-purple-300 bg-purple-500/10 border-purple-500/25",
+    icon: <LuVideo size={12} />,
+  },
+  music: {
+    label: "Audio",
+    color: "text-pink-300 bg-pink-500/10 border-pink-500/25",
+    icon: <LuMusic size={12} />,
+  },
+  "text-to-audio": {
+    label: "Speech",
+    color: "text-amber-300 bg-amber-500/10 border-amber-500/25",
+    icon: <LuMic size={12} />,
+  },
+  "detect-error": {
+    label: "Inspection",
+    color: "text-emerald-300 bg-emerald-500/10 border-emerald-500/25",
+    icon: <LuShieldAlert size={12} />,
+  },
+};
 
 export const Route = createFileRoute("/public_repositories/")({
   component: RouteComponent,
@@ -18,17 +56,30 @@ function RouteComponent() {
   const navigate = useNavigate();
   const { user, token } = useAuthStore();
   const isLoggedIn = !!token && !!user;
-  const [selectedProject, setSelectedProject] = useState<projectType>(null);
+  const [selectedProject, setSelectedProject] = useState<projectType | null>(null);
   const [showDialog, setShowDialog] = useState(false);
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
 
   const { data: publicProjects = [] } = useQuery({
     queryKey: ["public-projects"],
     queryFn: () => getPublicProject(""),
   });
 
+  const filtered = useMemo(() => {
+    return publicProjects.filter((p: projectType) => {
+      const matchesType = typeFilter === "all" || (p.type || "image") === typeFilter;
+      const matchesSearch =
+        !search.trim() ||
+        p.name.toLowerCase().includes(search.toLowerCase()) ||
+        (p.owner?.username || "").toLowerCase().includes(search.toLowerCase());
+      return matchesType && matchesSearch;
+    });
+  }, [publicProjects, typeFilter, search]);
+
   const handleForkClick = (project: projectType) => {
     if (!isLoggedIn) {
-      alert("You need to be logged in to fork a project.");
+      toast.info("You need to be logged in to fork a project.");
       navigate({ to: "/auth/login" });
     } else {
       setSelectedProject(project);
@@ -38,88 +89,133 @@ function RouteComponent() {
 
   const confirmFork = async () => {
     if (!selectedProject) return;
-
-    await forkProject(selectedProject._id);
-    setShowDialog(false);
+    try {
+      await forkProject(selectedProject._id);
+      toast.success(`Forked "${selectedProject.name}" to your repositories`);
+      setShowDialog(false);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to fork project");
+    }
   };
 
   return (
     <DefaultLayout>
-      <div className="h-full overflow-y-auto px-4 sm:px-8 py-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white mb-1">
-              Public Repositories
-            </h1>
-            <p className="text-xs text-gray-500">Explore community prompts and fork projects into your workspace</p>
+      <div className="h-full w-full overflow-y-auto px-4 sm:px-8 py-6">
+        <div className="w-full space-y-6">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-white/[0.08]">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                <LuGlobe size={22} />
+              </div>
+              <div>
+                <span className="text-[25px] font-bold tracking-tight text-white">
+                  Public Repositories
+                </span>
+              </div>
+            </div>
+            <span className="text-xs text-gray-400 bg-white/[0.04] px-3 py-1 rounded-full border border-white/[0.08] w-fit font-mono">
+              {filtered.length} / {publicProjects.length} repositories
+            </span>
           </div>
-          <span className="text-xs text-gray-500 bg-white/4 px-3 py-1 rounded-full border border-white/[0.06] w-fit font-mono">
-            {publicProjects.length} {publicProjects.length === 1 ? "repository" : "repositories"}
-          </span>
-        </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#0c0f18]/60 backdrop-blur-md overflow-hidden shadow-xl">
-          <div className="overflow-x-auto w-full">
-            <Table.Table>
-              <Table.TableHeader className="bg-white/[0.02] border-b border-white/[0.06]">
-                <Table.TableRow className="hover:bg-transparent">
-                  <Table.TableHead className="py-3.5 px-4 sm:px-6 text-xs text-gray-400 text-center w-16">
-                    #
-                  </Table.TableHead>
-                  <Table.TableHead className="py-3.5 px-4 sm:px-6 text-xs text-gray-400">
-                    Project Name
-                  </Table.TableHead>
-                  <Table.TableHead className="py-3.5 px-4 sm:px-6 text-xs text-gray-400">
-                    Owner
-                  </Table.TableHead>
-                  <Table.TableHead className="py-3.5 px-4 sm:px-6 text-xs text-gray-400 text-center">
-                    Created At
-                  </Table.TableHead>
-                  <Table.TableHead className="py-3.5 px-4 sm:px-6 text-xs text-gray-400 text-right">
-                    Action
-                  </Table.TableHead>
-                </Table.TableRow>
-              </Table.TableHeader>
-              <Table.TableBody>
-                {publicProjects.length === 0 ? (
-                  <Table.TableRow>
-                    <Table.TableCell colSpan={5} className="h-32 text-center text-sm text-gray-500">
-                      No public repositories found.
-                    </Table.TableCell>
-                  </Table.TableRow>
-                ) : (
-                  publicProjects.map((p: projectType, index: number) => (
-                    <Table.TableRow
-                      key={p._id || index}
-                      className="border-b border-white/[0.04] hover:bg-white/[0.02] transition-colors"
-                    >
-                      <Table.TableCell className="py-4 px-4 sm:px-6 text-center text-xs text-gray-500 font-mono">
-                        {index + 1}
-                      </Table.TableCell>
-                      <Table.TableCell className="py-4 px-4 sm:px-6 font-medium text-white text-sm">
-                        {p.name}
-                      </Table.TableCell>
-                      <Table.TableCell className="py-4 px-4 sm:px-6 text-xs text-gray-400">
-                        {p.owner?.username || "Anonymous"}
-                      </Table.TableCell>
-                      <Table.TableCell className="py-4 px-4 sm:px-6 text-center text-xs text-gray-500 whitespace-nowrap">
-                        {new Date(p.createdAt).toLocaleDateString()}
-                      </Table.TableCell>
-                      <Table.TableCell className="py-4 px-4 sm:px-6 text-right">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleForkClick(p)}
-                          className="gap-1.5 text-xs bg-white/4 border border-white/[0.08] hover:bg-blue-500/10 hover:border-blue-500/30 hover:text-blue-400 text-gray-300 rounded-xl cursor-pointer"
+          {/* Search & Filter Bar */}
+          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+            <div className="relative flex-1 max-w-md">
+              <LuSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={15} />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search public repositories or owners..."
+                className="w-full pl-9 pr-3 py-2 bg-[#0d111a] border border-white/[0.1] rounded-xl text-xs text-white placeholder-gray-500 outline-none focus:border-blue-500/50"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { key: "all", label: "All" },
+                { key: "image", label: "Image" },
+                { key: "video", label: "Video" },
+                { key: "music", label: "Audio" },
+                { key: "text-to-audio", label: "Speech" },
+                { key: "detect-error", label: "Inspection" },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setTypeFilter(pill.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                    typeFilter === pill.key
+                      ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
+                      : "bg-white/[0.02] border-white/[0.06] text-gray-400 hover:text-white hover:bg-white/[0.05]"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* GitHub-style Public Repository List */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0c0f18]/80 divide-y divide-white/[0.06] overflow-hidden shadow-xl">
+            {filtered.length === 0 ? (
+              <div className="py-16 text-center text-sm text-gray-500">
+                No public repositories found.
+              </div>
+            ) : (
+              filtered.map((p: projectType, index: number) => {
+                const meta = TYPE_META[p.type || "image"] || TYPE_META.image;
+                const created = new Date(p.createdAt);
+
+                return (
+                  <div
+                    key={p._id || index}
+                    className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors"
+                  >
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="text-base font-semibold text-blue-400 truncate">
+                          {p.owner?.username || "Anonymous"} / {p.name}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-300 border border-white/[0.1] bg-white/[0.03] rounded-full px-2 py-0.5">
+                          <LuGlobe size={10} className="text-emerald-400" />
+                          Public
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-medium border rounded-full px-2 py-0.5 ${meta.color}`}
                         >
-                          <FaCodeFork size={12} /> Fork
-                        </Button>
-                      </Table.TableCell>
-                    </Table.TableRow>
-                  ))
-                )}
-              </Table.TableBody>
-            </Table.Table>
+                          {meta.icon}
+                          {meta.label}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-4 text-[11px] text-gray-500">
+                        <span>
+                          Owner: <strong className="text-gray-400">{p.owner?.username || "Anonymous"}</strong>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <LuClock size={11} />
+                          Created {created.toLocaleDateString()}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleForkClick(p)}
+                        className="gap-1.5 text-xs bg-white/[0.05] border border-white/[0.1] hover:bg-blue-500/15 hover:border-blue-500/35 hover:text-blue-300 text-gray-200 rounded-xl cursor-pointer"
+                      >
+                        <FaCodeFork size={12} />
+                        <span>Fork</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>
